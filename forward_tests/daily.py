@@ -11,6 +11,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
+import pandas as pd
 from loguru import logger
 
 ROOT = Path(__file__).resolve().parent
@@ -25,7 +26,13 @@ FIRST_SIGNAL_DAY = dt.date(2026, 10, 14)
 
 
 def ready(day: str) -> bool:
-    return (signals.EST / f"{day}.parquet").exists() and (signals.PARAMS / f"{day}.csv").exists()
+    """Estimates exist, and at least one CORE surface was captured in the regular session.
+    An after-hours capture does not count: it must not block the Thursday fallback."""
+    path = signals.PARAMS / f"{day}.csv"
+    if not ((signals.EST / f"{day}.parquet").exists() and path.exists()):
+        return False
+    p = pd.read_csv(path)
+    return bool(((p.kind == "stock") & (p.capture == "regular") & p.underlying.isin(signals.CORE)).any())
 
 
 def signal_day_for(today: dt.date):
@@ -35,9 +42,11 @@ def signal_day_for(today: dt.date):
     wed = today - dt.timedelta(days=today.weekday() - 2)
     if today.weekday() == 2:
         return today
-    # Thursday: only if Wednesday produced no signal file and couldn't
-    done = (ROOT / "signals" / f"{wed.isoformat()}.csv").exists()
-    return None if done or ready(wed.isoformat()) else today
+    # Thursday: nothing if Wednesday is done; Wednesday itself if its data is usable but the job
+    # never ran; otherwise Thursday is the fallback signal day
+    if (ROOT / "signals" / f"{wed.isoformat()}.csv").exists():
+        return None
+    return wed if ready(wed.isoformat()) else today
 
 
 if __name__ == "__main__":

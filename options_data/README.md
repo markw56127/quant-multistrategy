@@ -73,7 +73,7 @@ forced-flow studies daily data can't reach: leveraged-ETF rebalancing into the c
 |---|---|---|---|
 | `stock_options` | chains for **50 liquid single stocks**, expiries ≤ 6 months (same schema as the index chains) | `snapshots/{date}/stocks/{TICKER}.parquet` (~1.9 MB/day) | `com.markwang.stock-options`, weekdays **12:40 PT**, pre-close |
 | `estimates` | **all current S&P 500 members** (list refreshed from Wikipedia each run): EPS and revenue consensus, EPS trend with its 7/30/60/90-day-ago values, revisions, recommendation counts, price targets, next earnings date. Point-in-time history is otherwise a paid product (I/B/E/S) | `estimates/{date}.parquet`, long format (~0.3 MB/day) | `com.markwang.eod-extras`, weekdays **14:00 PT** |
-| `etf_aum` | total assets, shares outstanding, NAV and price for **61 ETFs**. ΔAUM net of returns gives fund flows | `etf_aum/{date}.csv`, one file per day; **tracked in git** | same job, 14:00 PT |
+| `etf_aum` | total assets, shares outstanding, NAV and price for **61 ETFs**. ΔAUM net of returns gives fund flows | `etf_aum/{date}.csv`, one file per day; tracked in git, but **only when someone commits** | same job, 14:00 PT |
 
 What each enables: cross-sectional option signals (skew, call–put IV spread) for stock
 selection; **earnings-revision** signals, the anomaly the free-data screen couldn't test;
@@ -140,6 +140,7 @@ close.
 |---|---|---|
 | 2026-07-07 → 09-25 | everything | collector never scheduled |
 | 2026-10-05 (Mon) | index + stock chains, ETF assets | Mac asleep (dark wakes only); jobs froze mid-run |
+| 2026-11-24 → 12-02 | all chains, estimates and ETF assets; also 11-23 stock chains, estimates, ETF assets. 1-minute bars backfilled 2026-12-02 | network down on 11-24; later cause unconfirmed |
 | 2026-10-13 (Tue) | index chains captured **after hours** (15:06 PT), flagged and unrecoverable; stock chains fine (12:52) | lid closed: the 12:30 run started before the network was up (`curl: (6) Could not resolve host`); the next try was post-close |
 | 2026-10-08 (Thu) | nothing lost: ETF assets failed at 14:00 and 16:00 (iCloud placeholder), filled at 18:14 | iCloud Optimize Storage |
 | 2026-10-06 (Tue) | *recovered* 2026-10-07 01:00 PT from Tuesday's close (see `snapshots/2026-10-06/RECOVERED.txt`) | same |

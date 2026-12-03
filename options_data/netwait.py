@@ -8,6 +8,16 @@ import time
 from loguru import logger
 
 
+def before_open(now=None) -> bool:
+    """True before 09:30 ET on a weekday, or on a weekend. Chains saved then are stale quotes
+    under the new date, and idempotency would make the real pre-close capture skip them.
+    launchd runs missed slots on wake, so this happens whenever the Mac wakes overnight."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    et = (now or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    return et.weekday() >= 5 or (et.hour, et.minute) < (9, 30)
+
+
 def wait_for_network(host="query1.finance.yahoo.com", timeout=300, step=10):
     t0 = time.time()
     while True:

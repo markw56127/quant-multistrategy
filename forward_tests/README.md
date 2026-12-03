@@ -35,6 +35,18 @@ Single-stock chains expanded from the 50 to the full S&P 500 on 2026-10-19
 `signals.py` filters to them explicitly, and `test_signals.py` asserts it. Tests on
 the wider universe need a separate pre-registration.
 
+## Implementation fix (2026-12-02, after signals began; no forward return has been examined)
+
+Signal definitions, universe and tests are unchanged. Three faults in the scheduling code
+were fixed so it follows the protocol as written: (1) after-hours surfaces counted as
+"Wednesday present" and could block the Thursday fallback; (2) a usable Wednesday whose job
+had not run was dropped on Thursday instead of computed; (3) chains could be captured before
+the open, blocking the real capture.
+
+**Missed week: 2026-11-25.** No data was captured (collection was down 2026-11-24 to 12-02),
+and the Thursday fallback was Thanksgiving. Signal files through 2026-11-18 were written
+locally on schedule but first committed to git on 2026-12-02.
+
 ## Protocol
 
 - **Signal dates:** each **Wednesday**, using that day's banked snapshot (estimates or

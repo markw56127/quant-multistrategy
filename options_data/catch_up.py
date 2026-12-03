@@ -1,6 +1,8 @@
 """
 One-command catch-up: run every collector now and fill whatever today is missing.
-Each collector skips what it already has, so this is always safe to run.
+Each collector skips what it already has. Chains are refused before the open and on
+weekends (netwait.before_open), and forward tests ignore after-hours chains, so running
+this cannot block a real capture or the Thursday signal fallback.
 
     python options_data/catch_up.py
 

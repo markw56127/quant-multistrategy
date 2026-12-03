@@ -78,6 +78,10 @@ EXPANSION_SETTINGS = {"max_days": 122, "strike_band": 0.40}      # the rest of t
 def stock_options(force):
     """CORE 50 first with their original settings, then every other S&P 500 member, trimmed
     to expiries ≤ 4 months and strikes within ±40% of spot."""
+    from netwait import before_open
+    if before_open():
+        logger.info("stock_options: market has not opened today, no chains captured")
+        return
     d = SNAP / today() / "stocks"
     d.mkdir(parents=True, exist_ok=True)
     rest = [t for t in sp500_members() if t not in set(CORE)]

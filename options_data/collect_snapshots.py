@@ -133,7 +133,10 @@ def load_vix_term_structure() -> pd.DataFrame:
 
 
 def main() -> None:
-    from netwait import wait_for_network
+    from netwait import before_open, wait_for_network
+    if before_open():
+        logger.info("market has not opened today: no chains captured")
+        return
     if not wait_for_network():
         raise SystemExit(1)
     ap = argparse.ArgumentParser()
