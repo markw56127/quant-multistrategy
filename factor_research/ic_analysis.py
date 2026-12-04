@@ -16,6 +16,12 @@ import numpy as np
 import pandas as pd
 from scipy.stats import spearmanr
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 PANEL = Path(__file__).resolve().parent.parent / "signal_combiner" / "cache" / "panel.parquet"
 FEATS = ["value", "momentum", "quality", "low_vol", "size"]
 

@@ -45,3 +45,6 @@ Thumbs.db
 venv/
 .venv/
 env/
+
+# 2010-2015 market data cache (regenerable, like cache/)
+factor_model/cache_2010/

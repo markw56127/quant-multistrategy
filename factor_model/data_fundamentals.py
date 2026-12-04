@@ -36,6 +36,7 @@ from edgar_pit import fetch as fetch_facts, ttm_flow, instant  # noqa: E402
 
 NET_INCOME = ["NetIncomeLoss", "ProfitLoss"]
 GROSS_PROFIT = ["GrossProfit"]
+COST = ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold"]
 REVENUE = ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
            "RevenueFromContractWithCustomerIncludingAssessedTax"]
 EQUITY = ["StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest"]
@@ -43,13 +44,23 @@ ASSETS = ["Assets"]
 SHARES = ["dei:SharesOutstanding"]
 
 
+def _gross_profit(facts: pd.DataFrame, revenue: pd.Series, dates: pd.DatetimeIndex) -> pd.Series:
+    """Reported GrossProfit, else revenue - cost of revenue (the same definition). Banks and
+    insurers report neither and stay missing. A cost above revenue or below 5% of it signals a
+    partial cost line, so it is not used."""
+    cost = ttm_flow(facts, COST, dates)
+    derived = (revenue - cost).where((cost > 0.05 * revenue) & (cost < revenue))
+    return ttm_flow(facts, GROSS_PROFIT, dates).fillna(derived)
+
+
 def _build(facts: pd.DataFrame, dates: pd.DatetimeIndex) -> pd.DataFrame:
+    revenue = ttm_flow(facts, REVENUE, dates)
     return pd.DataFrame({
         "book_equity": instant(facts, EQUITY, dates),
         "total_assets": instant(facts, ASSETS, dates),
         "net_income_ttm": ttm_flow(facts, NET_INCOME, dates),
-        "gross_profit_ttm": ttm_flow(facts, GROSS_PROFIT, dates),
-        "revenue_ttm": ttm_flow(facts, REVENUE, dates),
+        "gross_profit_ttm": _gross_profit(facts, revenue, dates),
+        "revenue_ttm": revenue,
         "shares_outstanding": instant(facts, SHARES, dates),
     }, index=dates)
 
@@ -63,10 +74,10 @@ def fetch_factor_fundamentals(
     """(date, ticker) MultiIndex panel of point-in-time fundamentals.
 
     `cache_dir` is the per-ticker factor cache (e.g. factor_model/cache/factor_fund). The
-    corrected frames live in the sibling `factor_fund_pit/` so they never mix with frames
+    corrected frames live in the sibling `factor_fund_pit_v2/` so they never mix with frames
     built by the old extraction; the CIK map is read from the parent directory."""
     root = Path(cache_dir).parent if cache_dir else REPO / "factor_model" / "cache"
-    out_dir = root / "factor_fund_pit"
+    out_dir = root / "factor_fund_pit_v2"
     out_dir.mkdir(parents=True, exist_ok=True)
     facts = fetch_facts(tickers, str(root))
     frames = []

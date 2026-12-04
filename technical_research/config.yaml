@@ -1,0 +1,211 @@
+# ══════════════════════════════════════════════════════════════════════════
+# PRE-REGISTRATION — technical_research
+#
+# This file is the pre-registration. It is written BEFORE any result is seen
+# and is committed before run.py is executed for the first time. The
+# indicator list, the clustering rule, the orthogonalisation ORDER, the
+# statistical bars, and the OOS split are all fixed here.
+#
+# Nothing below may be edited in response to a result. If a bar is missed,
+# the finding is "missed the bar" — the same rule carry_model was killed by.
+# Any post-hoc variation must be run as a NEW named config with its own bar,
+# and reported as such (sector_rotation logged 3 of these; all failed).
+# ══════════════════════════════════════════════════════════════════════════
+
+data:
+  start_date: "2015-01-01"
+  end_date:   "2026-06-30"   # 2025-01-01+ is TRUE out-of-sample, never inspected
+                             # during development of this module
+  cache_dir:  "cache"
+  # OHLCV is required (High/Low for range vol + stochastics, Volume for the
+  # volume family). shared/universe_pit.fetch_prices_survivorship_free returns
+  # Close only, so data_ohlcv.py extends it — same PIT universe, same
+  # keep-delisted-names policy.
+
+universe:
+  point_in_time: true        # survivorship-free S&P 500 membership
+  min_obs: 252               # a name must have 1y of history to be scored
+  min_names_per_date: 50     # skip cross-sections too thin for a rank IC
+
+panel:
+  sample_every: 5            # sample the panel WEEKLY (every 5 trading days).
+                             # Daily sampling would give ~2900 hugely overlapping
+                             # cross-sections and fake precision; weekly keeps
+                             # the Newey-West lag correction tractable.
+  warmup_days: 252
+
+# ── Targets ───────────────────────────────────────────────────────────────
+# TWO targets, reported separately and held to different bars. Direction is
+# the hard target (base rate near zero on liquid large-caps); forward vol is
+# the one with a real prior, and is what feeds position sizing in
+# combine_strategies.py.
+targets:
+  horizons: [5, 21, 63]      # trading days
+  direction:
+    name: "fwd_ret_vn"       # forward return / trailing 20d vol (vol-normalised
+                             # so 2019 and 2022 observations are comparable)
+  volatility:
+    name: "fwd_vol"          # realised vol over the forward window
+
+# ── Indicator families ────────────────────────────────────────────────────
+# Grouped by the ECONOMIC statistic they measure, not by their name. The
+# grouping here is a HYPOTHESIS about redundancy; redundancy.py tests it
+# empirically against hierarchical clustering and reports disagreements.
+#
+# NOTE the planted control: rev_williams is, by construction, an exact affine
+# transform of rev_stoch_k (Williams %R = Stoch %K - 100), so their true
+# correlation is 1.0. If the clustering does NOT place them in the same
+# cluster, the method is broken and the run is void. This is a canary, not a
+# feature — it is excluded from the composite score.
+families:
+  trend:      [trend_sma_ratio, trend_sma_cross, trend_macd, trend_mom_12_1,
+               trend_dist_high, trend_slope_60, trend_adx]
+  reversal:   [rev_rsi14, rev_stoch_k, rev_williams, rev_cci20,
+               rev_zscore20, rev_ret_5d]
+  volatility: [vol_rv20, vol_rv60, vol_atr, vol_parkinson, vol_gk,
+               vol_of_vol, vol_bb_width, vol_range_ratio]
+  volume:     [volu_ratio, volu_obv_slope, volu_cmf, volu_amihud,
+               volu_dollar_trend, volu_pv_corr]
+  shape:      [shape_skew, shape_kurt, shape_updown, shape_dd,
+               shape_downup_vol, shape_gap_share]
+
+canary_pairs:
+  - [rev_stoch_k, rev_williams]   # must cluster together; run is void otherwise
+
+exclude_from_score: [rev_williams]  # the canary is diagnostic only
+
+# ── Relative (cross-sectional) versions ───────────────────────────────────
+# The FIRST of the four genuine dimension-adders: a stock's indicator minus
+# its sector's median indicator is a different measurement from its raw
+# value, not a transform of it. Every indicator gets a `_rel` twin.
+relative:
+  enabled: true
+  group_by: "sector"         # GICS sector, from shared/universe_pit.fetch_sectors
+  suffix: "_rel"
+
+# ── Redundancy analysis (Problem A) ───────────────────────────────────────
+redundancy:
+  distance: "sqrt_2_1_minus_rho"   # d = sqrt(2(1-rho)), Mantegna (1999)
+  linkage: "average"
+  cut_threshold: 0.7               # FIXED IN ADVANCE. Not tuned to produce a
+                                   # pleasing number of clusters.
+  corr_method: "spearman"          # rank corr: indicators are heavy-tailed
+  pca_variance_report: [0.80, 0.90, 0.95]   # diagnostic only — PCs are NOT traded
+  vif_report: true
+  stability:
+    enabled: true
+    window_years: 2                # re-cluster per 2y block; report label churn.
+                                   # If clusters reshuffle every block, the
+                                   # redundancy structure is non-stationary and
+                                   # THAT is the finding.
+
+# ── Sequential orthogonalisation (the direct answer to "beyond X?") ───────
+# Each family is residualised on ALL families before it in this order. The
+# incremental IC of family k answers: "does k carry anything the families
+# ahead of it do not already have?"
+#
+# The order is fixed by PRIOR STRENGTH IN THE LITERATURE, most-established
+# first, so speculative families must earn their keep beyond the known
+# effects — never the reverse. The answer depends on the order, which is
+# exactly why the order is pre-registered:
+#   trend      Jegadeesh & Titman (1993) — 12-1 momentum
+#   reversal   Lehmann (1990), Jegadeesh (1990) — short-horizon reversal
+#   volatility Ang, Hodrick, Xing & Zhang (2006) — documented, mostly as risk
+#   volume     Amihud (2002) illiquidity is documented; most volume-technicals
+#              are not
+#   shape      least-documented; must clear the highest hurdle
+orthogonalisation:
+  order: [trend, reversal, volatility, volume, shape]
+  method: "ols_residual"     # cross-sectional, per date, on the prior families
+
+# ── Regime conditioning (the dimension-adder that is NOT another feature) ─
+# If the panel really only has 2 independent signals, the way to extract more
+# is to learn WHEN they work, not to hunt for signal #3. Conditioning splits
+# the IC by market state instead of adding collinear columns.
+# Daniel & Moskowitz (2016): momentum's payoff is state-dependent.
+conditioning:
+  enabled: true
+  states:
+    market_vol:  {source: "^VIX",  buckets: [0.33, 0.67]}   # terciles
+    market_trend: {source: "SPY",  rule: "above_200dma"}    # binary
+    dispersion:  {source: "panel", rule: "xs_vol_terciles"} # cross-sectional
+  # Conditional ICs are reported but held to a HIGHER bar (see below): slicing
+  # by 3 states triples the effective number of tests.
+
+# ── Scoring rule ──────────────────────────────────────────────────────────
+# Fixed in advance. signal_combiner already established that at this SNR the
+# no-free-parameter composite beats fitted weights (ridge/OLS/XGBoost all
+# lost over the reliable 71-month window). So the score fits NOTHING beyond
+# a sign.
+score:
+  normalise: "xs_rank"       # cross-sectional rank -> [-0.5, +0.5]. Rank, not
+                             # z-score: technical indicators are heavy-tailed.
+  within_cluster: "equal_weight"       # 1/N inside each cluster
+  cluster_weight: "dev_ic_sign_only"   # +1 / -1 / 0 from the DEV-period IC.
+                                       # Magnitudes are NOT used — that is the
+                                       # step that overfits.
+  sector_neutral: true
+  min_cluster_ic_t: 3.0      # a cluster contributes 0 unless it clears the bar
+
+# ── PRE-REGISTERED BARS ───────────────────────────────────────────────────
+# Set before seeing any result. Newey-West corrected, multiple-testing
+# corrected at the CLUSTER level (not the indicator level — 33 indicators
+# spanning k clusters is k independent tests, not 32).
+bars:
+  newey_west: true           # NW lag = ceil(horizon / sample_every); overlapping
+                             # forward windows autocorrelate the IC series and
+                             # inflate naive t-stats
+  multiple_testing: "benjamini_hochberg"
+  mt_level: "cluster"
+  alpha: 0.05
+
+  family_informative:        # a family/cluster is called informative iff ALL:
+    dev_ic_t_min: 3.0        #   |NW t| > 3.0 on DEV data (<2025)
+    oos_sign_match: true     #   OOS mean IC has the SAME SIGN as DEV
+    incremental: true        #   survives orthogonalisation on prior families
+    min_retained: 0.50       #   AND keeps >= 50% of its raw IC magnitude.
+      # Added 2026-08-19, BEFORE any run on real data, after a synthetic
+      # control exposed a flaw in the t-stat-only rule. Detail worth keeping:
+      # a family built as a pure noisy COPY of an earlier family still scored
+      # |orth t| = 5.2 after residualisation, because the earlier family
+      # measures its latent factor WITH ERROR — so the projection under-removes
+      # it (classic errors-in-variables attenuation) and a sliver of genuine
+      # signal survives into the residual. Across 365 dates any sliver is
+      # "significant". Retention caught it correctly at 12%.
+      #
+      # So orthogonalisation is a CONSERVATIVE test of redundancy and an
+      # ANTI-conservative test of incrementality: it cannot over-credit a
+      # family that is truly independent, but it will over-credit a noisy
+      # duplicate. The effect-size floor is the guard, and it is why the
+      # verdict reads effect size and significance together.
+
+  score_useful_direction:    # the composite score on the DIRECTION target
+    dev_ic_t_min: 3.0
+    oos_mean_ic_min: 0.010   # OOS |mean IC| > 0.01, same sign as dev
+    net_of_costs: true       # must survive 10 bps/unit-turnover, repo standard
+
+  score_useful_volatility:   # HIGHER bar — forward vol is genuinely easier to
+    dev_ic_t_min: 3.0        # predict, so a low bar here would be self-flattery
+    oos_mean_ic_min: 0.100
+
+  conditional:               # conditioning slices multiply the test count
+    dev_ic_t_min: 3.5
+    require_unconditional_fail: false   # a conditional result is reportable even
+                                        # if unconditional passes, but it is
+                                        # labelled as such
+
+# ── Out-of-sample ─────────────────────────────────────────────────────────
+oos_start: "2025-01-01"      # repo standard. Never inspected during development.
+
+# ── Single-name case study ────────────────────────────────────────────────
+# NVDA is a CASE STUDY, never the lab. The score is fit cross-sectionally on
+# ~500 names and NVDA is then asked whether it behaves like its peers. Fitting
+# on NVDA and then generalising would condition on a ~100x realised outcome —
+# the same selection mechanism that made smallcap_factor's t=3.35 fake.
+case_study:
+  ticker: "NVDA"
+  peer_group: "Information Technology"
+  question: "does the cross-sectionally-fitted score behave differently on this
+             name than on its sector peers?"    # loading heterogeneity, NOT alpha
+  forbidden: "no parameter, weight, threshold or indicator choice may be
+              informed by this name's results"

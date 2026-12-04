@@ -28,6 +28,11 @@ from pathlib import Path
 import pandas as pd
 from loguru import logger
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 ROOTS = ["ES", "NQ", "YM", "RTY", "ZT", "ZF", "ZN", "ZB"]
 DATASET = "GLBX.MDP3"
 START, END = "2015-01-01", "2026-06-30"

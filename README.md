@@ -29,6 +29,8 @@ negative results, written up alongside the one edge that survived.
 | `smallcap_factor` | Same factor engine, S&P 600 | apparent IC t=3.3 was **survivorship** | unsupported (artifact) |
 | `insider_model` | Form-4 insider buying | Sharpe 0.13 / −0.01 | dead |
 | `sector_rotation` | Cross-sector momentum | dev ~0, **OOS −0.67**; 3 reformulations failed pre-set bars | dead (OOS-confirmed) |
+| `technical_research` | 33 technical indicators, redundancy + IC audit | direction: 1/25 clusters, **OOS ~0**; vol cluster **OOS IC +0.67** vs HAR-RV +0.645 (matches the standard, +0.025); as sizing: vol −19%, OOS Sharpe +0.50 but dev −0.07 | direction dead; vol sizing **marginal, tracking** |
+| `index_events` | S&P 500 add/delete effect (forced-counterparty flow) | dev CAR **−1.07% (t −1.64)**, calendar-time t −1.18 | dead (effect arbitraged away; **first run was a false positive**) |
 | `pinn_rl` | Physics-informed RL (Fokker-Planck + SAC) | lookahead artifact | **retired** |
 | `dynamic_trading` | Model-based control on value+quality: GP LQ (M2), analytic policy gradients (M4), neural MBRL (M6), VP pessimistic selection (M5) | all built on the split-contaminated panel; surrogate-optimized M2/M4/M6 failed bars even so; M5's dev pass **void** | method results stand as method results; no dev edge underneath |
 
@@ -110,6 +112,8 @@ statarb_model/             OU-process statistical-arbitrage (pairs)
 smallcap_factor/           Factor engine on S&P 600 (survivorship case study)
 insider_model/             Form-4 insider-buying sleeve
 sector_rotation/           Cross-sector momentum sleeve
+index_events/              S&P 500 add/delete event study (forced-counterparty flow)
+technical_research/        Technical-indicator information audit (redundancy + IC)
 signal_combiner/           Ridge vs XGBoost combiner, purged/embargoed CV
 factor_research/           Fama-MacBeth, IC decay, turnover & capacity analysis
 pinn_rl/                   Physics-informed RL sleeve (RETIRED — lookahead)
@@ -123,7 +127,7 @@ forward_tests/             Pre-registered strictly-forward tests (EPS revisions,
 combine_strategies.py      Risk-parity multi-sleeve combiner
 oos_report.py              Development vs true-OOS report per sleeve
 
-*_FINDING.md               Write-ups: survivorship, lookahead, OOS, trend
+*_FINDING.md               Write-ups: survivorship, lookahead, OOS, trend, compartment
 */README.md                Per-sleeve methodology, results, and caveats
 ```
 
@@ -131,8 +135,14 @@ oos_report.py              Development vs true-OOS report per sleeve
 
 ```bash
 mamba create -n trading-model python=3.11 -y && mamba activate trading-model
-pip install -r requirements.txt
+pip install -r requirements-core.txt     # active sleeves (light)
+# pip install -r requirements.txt        # + retired pinn_rl deep-learning stack (several GB)
 ```
+
+`requirements-core.txt` covers every active sleeve. The full `requirements.txt`
+adds torch / transformers / stable-baselines3 / pymc, which are used **only** by
+the retired `pinn_rl` sleeve — a multi-GB download nobody needs to run a
+Fama-MacBeth regression.
 
 Most sleeves run standalone from their own directory (`cd factor_model && python run.py`),
 optionally with `--oos-start 2025-01-01` for the out-of-sample-only view. The

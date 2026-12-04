@@ -41,6 +41,12 @@ import yaml
 import yfinance as yf
 from loguru import logger
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 
 def fetch_futures(tickers, start, end, cache_dir):
     """Download continuous front-month futures closes; keep names with ≥1y history."""

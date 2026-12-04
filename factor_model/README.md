@@ -1,5 +1,8 @@
 # Multi-Factor Equity Model
 
+> **DATA AUDIT (2026-12-02), current numbers:** value+quality net Sharpe −0.03 dev / −0.11 OOS; the 2010–2015 pre-registered extension fails all three bars (Sharpe −0.78). Numbers below predate
+> this fix. See [../DATA_AUDIT_2026-12.md](../DATA_AUDIT_2026-12.md).
+
 **Status:** BUILT — value+quality composite, survivorship-corrected.
 
 > **SPLIT-LOOKAHEAD CORRECTION (2026-09-26):** market cap was adjusted price × as-reported
@@ -17,6 +20,48 @@
 > with PEAD fell from dev 0.75 to ~0 OOS. See [../OOS_FINDING.md](../OOS_FINDING.md).
 > The Fama-MacBeth confirmation (value premium t≈3, full sample) is in
 > [../factor_research/](../factor_research/). Numbers below are the development period.
+
+## Alpha decay by era and partial adjustment (2026-10-29)
+
+**No evidence the premium is shrinking** (`../factor_research/ic_by_era.py`, 126
+months). Value rank IC by era: 2016-19 −0.012, 2020-22 +0.022, 2023-26 +0.020 (none
+individually significant; trend +0.005/yr, HAC t +1.4). Quality fades: +0.018 →
++0.011 → −0.008 (trend t −1.1). The value+quality composite is flat (+0.006, +0.025,
++0.012; trend t +0.6). Value's pooled edge came late, not early, so "arbitraged away"
+is not what the data show; "too noisy to see a trend either way" is.
+
+**Partial adjustment `w_t = (1−g)·w_{t−1} + g·aim_t`** (`../mpc_partial_adjust.py`,
+pre-registered, NOT adopted). Unlike the hard buffer, it does **not** dilute the
+signal: dev gross Sharpe is unchanged (0.92 → 0.93 at g=0.5). But it also gains
+almost nothing, because cost drag is small: dev net 0.71 → 0.73 at g=0.5 (bar was
++0.05) and turnover fell 22% (bar 25%; forced exits from the point-in-time universe
+add churn that cannot be smoothed away). g=0.25: turnover −43%, dev net 0.73. The
+OOS improvement (0.05 → 0.17 → 0.39) is 18 months of noise and was not used. Upper
+bound on any gain was the gross−net gap, ~0.2 Sharpe; the realised gain is ~0.02.
+Takeaway: transaction costs are not what limits this sleeve, so cost-aware
+construction is not where improvement lives.
+
+## Pre-2016 extension (2026-10-29): pre-registered bar FAILED, direction consistent
+
+Frozen config re-run on 2010-2015 (first signals 2011; XBRL limits how far back
+EDGAR fundamentals go) — data the config never saw. Bar, fixed beforehand in
+`config_2010_2015.yaml`: net Sharpe > 0, bootstrap P(S<=0) < 0.10, value IC > 0.
+
+| window | months | net Sharpe | 95% CI (stationary bootstrap) | P(S<=0) |
+|---|---|---|---|---|
+| 2011-2015 (new) | 59 | 0.29 | [-0.48, 1.05] | 0.22 |
+| 2016-2026 | 125 | 0.55 | [0.01, 1.07] | 0.02 |
+| pooled | 184 | 0.47 | [0.05, 0.90] | 0.02 |
+
+Sharpe > 0 and value IC +0.019 (t +1.7) passed; the P(S<=0) < 0.10 criterion
+FAILED (0.22): 59 months cannot distinguish 0.29 from zero. Value alone was
+stronger (Sharpe 0.71) while quality was negative (-0.20) in this window.
+Residual survivorship is worse here: only 65% of ever-members have price data
+(vs ~81% in 2016+), so the 0.29 is, if anything, upward-biased. Config NOT
+retuned. Pooled evidence is mildly positive but wide, and the pooled window mixes
+data vintages. Script: `factor_model/eval_2010_2015.py`; uncertainty
+tooling: `../sharpe_uncertainty.py`; drawdown-layer experiment (failed):
+`../reach_avoid_dd.py`.
 
 ## Turnover-buffer experiment (2026-07): tested, NOT adopted
 

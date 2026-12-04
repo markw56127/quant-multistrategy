@@ -61,6 +61,55 @@ def long_only_weights(
     return w
 
 
+def vol_scaled_weights(
+    w: pd.Series,
+    vol: pd.Series,
+    max_ratio: float = 4.0,
+) -> pd.Series:
+    """
+    Re-size an existing long-short book by inverse predicted volatility.
+
+    The BOOK IS UNCHANGED — same names, same signs. Only the weights within
+    each side move, and each side is renormalised to its original gross, so
+    dollar-neutrality and total exposure are preserved exactly. Any change in
+    the result is attributable to sizing alone, never to different holdings.
+
+    `vol` is a forward-vol forecast per ticker (annualised) from
+    technical_research.vol_sizing.predicted_vol_panel — cluster c20, which
+    beats plain trailing vol by +0.11 OOS IC (incremental IC +0.18, t = 21.5).
+
+    `max_ratio` caps the spread between the largest and smallest weight within
+    a side. Uncapped 1/vol concentrates the book into whichever names happen to
+    look quietest, which is a good way to accumulate a hidden short-vol
+    position; 4x is the usual practitioner clamp.
+
+    Names with no forecast fall back to the side's median vol rather than being
+    dropped, so the book composition never depends on data availability.
+    """
+    if w.empty:
+        return w
+    v = vol.reindex(w.index).astype(float)
+    out = w.copy()
+
+    for side in (+1, -1):
+        mask = (np.sign(w) == side) & (w != 0)
+        if not mask.any():
+            continue
+        gross = float(w[mask].abs().sum())
+        vv = v[mask]
+        med = vv.median()
+        if not np.isfinite(med) or med <= 0:
+            continue                       # no usable forecast: leave side as-is
+        vv = vv.where(vv > 0).fillna(med)
+        # clamp the vol spread before inverting, so the cap is on the ratio of
+        # weights rather than on the raw forecast
+        lo, hi = med / np.sqrt(max_ratio), med * np.sqrt(max_ratio)
+        vv = vv.clip(lo, hi)
+        inv = 1.0 / vv
+        out[mask] = side * gross * (inv / inv.sum())
+    return out
+
+
 def buffered_long_short_weights(
     scores: pd.Series,
     prev_w: pd.Series,

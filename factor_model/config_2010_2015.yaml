@@ -1,0 +1,40 @@
+# PRE-REGISTERED 2026-10-29, before any run. Identical to config.yaml except
+# data.start_date / end_date / cache_dir. The sleeve's factors and parameters
+# were fixed on 2016-2024; 2010-2015 has never touched any config.
+# Bar (all must hold, no config changes afterwards whatever the result):
+#   1. net Sharpe > 0
+#   2. stationary-bootstrap P(Sharpe <= 0) < 0.10
+#   3. mean value-factor rank IC (1-month) > 0
+# Also reported: fraction of historical members with no price data (survivorship).
+data:
+  start_date: "2010-01-01"
+  end_date:   "2015-12-31"
+  cache_dir:  "cache_2010"
+
+backtest:
+  rebalance_freq:   21        # monthly rebalancing (factors are slow-moving)
+  warmup_days:      252       # need 1y of history for momentum + vol
+  transaction_cost: 0.001     # 10 bps per unit turnover
+  borrow_rate_annual: 0.01    # short-borrow fee (added 2026-06, parity with PEAD)
+  initial_capital:  1_000_000
+
+portfolio:
+  mode:     "long_short"      # long_short | long_only
+  quantile: 0.20             # top/bottom 20% (quintile spread)
+
+factors:
+  # Validated on the survivorship-free universe:
+  #   value   Sharpe +0.41  (robust)
+  #   quality Sharpe +0.27  (robust)
+  #   momentum Sharpe -0.27 (genuinely weak in sector-neutral large-cap 2015-24)
+  #   size    Sharpe +0.26  (was +1.44 with survivorship bias — now ~dead, dropped)
+  #   low_vol Sharpe -0.16  (lagged the bull market, dropped)
+  # value + quality: +33% total, Sharpe 0.61, maxDD -9.3%, market-neutral,
+  # and POSITIVE in 2022 (+6.6%) when the market crashed.
+  composite: ["value", "quality"]
+
+universe:
+  point_in_time: true        # use historical S&P 500 membership (survivorship fix)
+
+# Out-of-sample split (optional, set via --oos-start CLI flag)
+oos_start: null

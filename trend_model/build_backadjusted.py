@@ -36,6 +36,12 @@ import numpy as np
 import pandas as pd
 from loguru import logger
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 MONTH_CODES = {c: i + 1 for i, c in enumerate("FGHJKMNQUVXZ")}
 ROOT_TO_TICKER = {"ES": "ES=F", "NQ": "NQ=F", "YM": "YM=F", "RTY": "RTY=F",
                   "ZT": "ZT=F", "ZF": "ZF=F", "ZN": "ZN=F", "ZB": "ZB=F"}

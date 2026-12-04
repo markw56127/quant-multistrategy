@@ -33,6 +33,11 @@ from universe_pit import (  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from events import build_purchase_events, flag_routine_buyers  # noqa: E402
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 
 def run_insider(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFrame:
     d, bt, sig, pf = cfg["data"], cfg["backtest"], cfg["signal"], cfg["portfolio"]

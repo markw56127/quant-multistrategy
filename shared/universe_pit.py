@@ -28,32 +28,97 @@ import requests
 import yfinance as yf
 from loguru import logger
 
-_COMPONENTS_URL = (
-    "https://raw.githubusercontent.com/fja05680/sp500/master/"
-    "S%26P%20500%20Historical%20Components%20%26%20Changes(01-17-2026).csv"
-)
+_RAW_BASE = "https://raw.githubusercontent.com/fja05680/sp500/master/"
+_API_CONTENTS = "https://api.github.com/repos/fja05680/sp500/contents/"
+
+# Upstream renames this file periodically. It previously carried the build date
+# in the name ("...Changes(01-17-2026).csv"), which 404'd as soon as upstream
+# published a new one — silently breaking every sleeve's universe load.
+#
+# CAREFUL: there are two similarly-named files in that repo and only one is
+# current. "S&P 500 Historical Components & Changes.csv" stops at 2019-01-11;
+# the "(Updated)" variant runs to the present. Picking the wrong one does not
+# error — membership_matrix() forward-fills the last snapshot, so every date
+# after 2019 would silently inherit the January-2019 index. That is a
+# survivorship bug that produces plausible-looking numbers, which is the
+# dangerous kind. Order below is deliberate; the guard in load_membership
+# enforces it regardless.
+_COMPONENTS_CANDIDATES = [
+    "S%26P%20500%20Historical%20Components%20%26%20Changes%20(Updated).csv",
+    "S%26P%20500%20Historical%20Components%20%26%20Changes.csv",
+]
+
+# A components file that ends before this cannot support the repo's test
+# window (configs run to 2026-06-30) and is treated as stale, cached or not.
+_MIN_LAST_DATE = pd.Timestamp("2024-01-01")
+
+
+def _resolve_components_url() -> str:
+    """Find a working URL for the components file, newest-usable first."""
+    for name in _COMPONENTS_CANDIDATES:
+        url = _RAW_BASE + name
+        try:
+            r = requests.head(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"},
+                              allow_redirects=True)
+            if r.status_code == 200:
+                return url
+        except requests.RequestException:
+            continue
+
+    # Last resort: ask the GitHub API what is actually there, so a future
+    # rename degrades to a slow path instead of a hard failure.
+    logger.warning("Known component filenames all failed; querying GitHub API...")
+    r = requests.get(_API_CONTENTS, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    r.raise_for_status()
+    names = [f["name"] for f in r.json()
+             if f.get("name", "").startswith("S&P 500 Historical Components")]
+    if not names:
+        raise RuntimeError("No S&P 500 components file found upstream")
+    # Prefer an "(Updated)" variant if one exists.
+    names.sort(key=lambda n: ("Updated" not in n, n))
+    return _RAW_BASE + requests.utils.quote(names[0])
 
 
 def load_membership(cache_dir: Optional[str] = None) -> pd.DataFrame:
     """
     Return DataFrame with columns [date, tickers] where tickers is a
     comma-separated string of members on that date. Cached locally.
+
+    Staleness guard: a cached file whose last date predates `_MIN_LAST_DATE`
+    is discarded and refetched. Without it, an old cache would forward-fill an
+    ancient membership snapshot across the whole out-of-sample window and
+    reintroduce survivorship bias without raising anything — the same failure
+    mode the earnings-events cache guard was added for (see OOS_FINDING.md).
     """
-    if cache_dir:
-        p = Path(cache_dir) / "sp500_historical_components.csv"
-        if p.exists():
-            df = pd.read_csv(p)
-            df["date"] = pd.to_datetime(df["date"])
+    cache_path = Path(cache_dir) / "sp500_historical_components.csv" if cache_dir else None
+    if cache_path and cache_path.exists():
+        df = pd.read_csv(cache_path)
+        df["date"] = pd.to_datetime(df["date"])
+        if df["date"].max() >= _MIN_LAST_DATE:
             return df
+        logger.warning(
+            f"Cached components end {df['date'].max().date()} (< "
+            f"{_MIN_LAST_DATE.date()}) — stale, refetching. A stale universe "
+            f"silently reintroduces survivorship bias.")
 
     logger.info("Fetching historical S&P 500 components (fja05680)...")
-    r = requests.get(_COMPONENTS_URL, timeout=30, headers={"User-Agent": "Mozilla/5.0"})
+    url = _resolve_components_url()
+    r = requests.get(url, timeout=60, headers={"User-Agent": "Mozilla/5.0"})
     r.raise_for_status()
     df = pd.read_csv(StringIO(r.text))
     df["date"] = pd.to_datetime(df["date"])
-    if cache_dir:
+
+    if df["date"].max() < _MIN_LAST_DATE:
+        raise RuntimeError(
+            f"Components file {url} ends {df['date'].max().date()}, before "
+            f"{_MIN_LAST_DATE.date()}. Refusing to build a universe that would "
+            f"forward-fill stale membership across the test window.")
+
+    logger.info(f"  components: {len(df)} snapshots, "
+                f"{df['date'].min().date()} -> {df['date'].max().date()}")
+    if cache_path:
         Path(cache_dir).mkdir(parents=True, exist_ok=True)
-        df.to_csv(Path(cache_dir) / "sp500_historical_components.csv", index=False)
+        df.to_csv(cache_path, index=False)
     return df
 
 
@@ -76,6 +141,19 @@ def historical_universe(
             if c:
                 universe.add(c)
     return sorted(universe)
+
+
+# The ticker's price and filing history belongs to a DIFFERENT company than the index member
+# before this date (None = always). Membership is masked, so the wrong company is never traded.
+TICKER_REUSED = {
+    "BBT": None,            # BB&T (now TFC); ticker now Beacon Financial
+    "BBBY": None,           # Bed Bath & Beyond; ticker now the former Overstock
+    "PARA": None,           # Paramount Global (now PSKY); ticker now Parabolic
+    "COL": None,            # Rockwell Collins; Yahoo series is an unrelated sub-$1 stock
+    "HAR": None,            # Harman; Yahoo series is a foreign listing
+    "IR": "2020-03-02",     # Ingersoll-Rand plc (now TT); earlier prices are Gardner Denver
+    "DD": "2017-09-01",     # old DuPont; earlier prices are Dow Chemical
+}
 
 
 def membership_matrix(
@@ -102,6 +180,9 @@ def membership_matrix(
             continue
         members = snapshots[prior[-1]]
         mat.loc[d, list(members & set(all_tickers))] = True
+    for t, valid_from in TICKER_REUSED.items():
+        if t in mat.columns:
+            mat.loc[mat.index < pd.Timestamp(valid_from or "2262-01-01"), t] = False
     return mat
 
 

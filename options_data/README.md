@@ -1,11 +1,32 @@
 # options_data — daily options-chain snapshot collector
 
-**Status:** INFRASTRUCTURE (live since 2026-07-06) — no model consumes this
-yet, by design. Historical options data is not free (OptionMetrics / ORATS /
-CBOE DataShop), so we bank our own: each daily run adds a point-in-time
-snapshot nobody can question later. Today's collection is next year's
-dataset; a future surface-fitting or vol-risk-premium project starts with
-real data instead of a paywall.
+**Status:** INFRASTRUCTURE — no model consumes this yet, by design. Historical
+options data is not free (OptionMetrics / ORATS / CBOE DataShop), so we bank
+our own: each daily run adds a point-in-time snapshot nobody can question
+later. Today's collection is next year's dataset; a future surface-fitting or
+vol-risk-premium project starts with real data instead of a paywall.
+
+> ### ⚠ First chains actually banked 2026-08-19
+>
+> Audited 2026-08-19: `snapshots/` was empty, so no chain data exists before
+> that date. Options history **cannot be recovered at any price**, so those
+> weeks are simply gone.
+>
+> This is a scheduling gap, not a code defect — the collector worked first try
+> once invoked, banking 43,513 contracts. This repo is developed on **both a
+> MacBook and a Windows machine**, and the cron line below is correct for the
+> Mac; it simply was not running anywhere. Schedules for both platforms are
+> now documented side by side.
+>
+> The real defect was that failure was **silent**: nothing noticed that the one
+> non-regenerable dataset had collected nothing. That part is fixed — see
+> *Verify it is actually running*. Trust `--check`, not a green log line.
+>
+> **If daily uptime is not realistic**, do not leave this half-scheduled.
+> Either run it somewhere that does not depend on a laptop being awake (a small
+> always-on box, or a free cron runner), or mark this module dormant and stop
+> counting on the data existing later. A collector believed to be running but
+> isn't is worse than one known to be off.
 
 ## What it collects (one run per trading day)
 
@@ -167,6 +188,81 @@ close.
   running ~3× stock skew.
 - Any test on the expanded universe needs its **own** pre-registration. It does not alter
   F2/F3.
+
+## Schedule it (Windows — this machine)
+
+**First, you need an interpreter that can run this at all.** As of 2026-08-19
+no environment on this machine can:
+
+| env | status |
+|---|---|
+| `trading-model` (the one the root README documents) | **does not exist** |
+| `options-risk` | has pandas/yfinance/pyarrow, **missing `loguru`** |
+| `base` | missing pandas |
+
+Pick one and fix it — either is fine:
+
+```powershell
+# (a) minimal: add the one missing package to an env you already have
+C:\Users\markw\miniconda3\envs\options-risk\python.exe -m pip install loguru
+
+# (b) or build the env the root README documents
+mamba create -n trading-model python=3.11 -y
+mamba activate trading-model
+pip install -r ..\requirements.txt
+```
+
+Then confirm, because the wrong interpreter path is exactly how this silently
+failed before:
+
+```powershell
+C:\Users\markw\miniconda3\envs\<env>\python.exe -c "import loguru, yfinance, pyarrow; print('ok')"
+```
+
+Then register a weekday task (adjust 15:30 to your local offset from ET):
+
+```powershell
+schtasks /Create /TN "OptionsSnapshot" /SC WEEKLY /D MON,TUE,WED,THU,FRI /ST 15:30 ^
+  /TR "cmd /c cd /d C:\Users\markw\Projects\pde-rl-trading-model\options_data && C:\Users\markw\miniconda3\envs\<env>\python.exe collect_snapshots.py >> collect.log 2>&1"
+
+schtasks /Query /TN "OptionsSnapshot"        # confirm it registered
+schtasks /Run   /TN "OptionsSnapshot"        # fire once now to prove it works
+```
+
+The script exits **non-zero** when a ticker fails, so Task Scheduler records a
+failed run instead of a green one that collected nothing.
+
+<details><summary>macOS / Linux equivalent</summary>
+
+```
+crontab -e
+30 15 * * 1-5 cd /path/to/pde-rl-trading-model/options_data && /usr/bin/env python collect_snapshots.py >> collect.log 2>&1
+```
+</details>
+
+A missed day is a permanent hole — this is the one part of the repo where
+uptime matters.
+
+## Verify it is actually running
+
+Trusting the schedule is what cost six weeks. Audit instead:
+
+```bash
+python collect_snapshots.py --check
+```
+
+It compares collected days against **real NYSE trading days** (taken from SPY's
+price history, so holidays are not miscounted) and lists every gap:
+
+```
+COVERAGE: 2/8 trading days (25%) over 2026-08-10 -> 2026-08-19
+COVERAGE: 6 MISSING trading day(s) — permanently unrecoverable
+  missing: 2026-08-11
+  ...
+```
+
+The same summary prints at the end of every collection run, so a developing gap
+shows up in the log without anyone going looking for it.
 
 ## Back it up
 

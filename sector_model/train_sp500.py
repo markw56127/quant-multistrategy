@@ -50,6 +50,11 @@ from universe_pit import (  # noqa: E402
     fetch_prices_survivorship_free,
 )
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 
 def load_base_config(path: str = "config/sectors/financials.yaml") -> dict:
     """Load a base config — only the modelling params are used; data section is overridden."""

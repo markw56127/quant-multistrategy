@@ -1,5 +1,8 @@
 # signal_combiner — linear vs XGBoost bake-off
 
+> **DATA AUDIT (2026-12-02), current numbers:** EW −0.39/−0.46, ridge −0.14/+0.18, XGB −0.10/+0.06 (dev/OOS L/S Sharpe). Numbers below predate
+> this fix. See [../DATA_AUDIT_2026-12.md](../DATA_AUDIT_2026-12.md).
+
 > **SPLIT-LOOKAHEAD CORRECTION (2026-09-26):** the panel is rebuilt with corrected market
 > caps ([../SPLIT_FINDING.md](../SPLIT_FINDING.md)). With the split and TTM fixes, dev L/S
 > Sharpe is **≤ 0 for every combiner**: EW −0.44, OLS −0.00, ridge −0.01, XGB −0.06. OOS is

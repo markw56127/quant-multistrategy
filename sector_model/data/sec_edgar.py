@@ -17,6 +17,7 @@ Rate limit: SEC requests max 10 req/s; we cap at 5 to be safe.
 Each company's data is cached as a parquet file and never re-fetched.
 """
 
+import os
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
@@ -26,7 +27,8 @@ import pandas as pd
 import requests
 from loguru import logger
 
-_HEADERS = {"User-Agent": "trading-model-research markwang426@gmail.com"}
+# Generic by default. Set SEC_USER_AGENT yourself to identify with a contact address.
+_HEADERS = {"User-Agent": os.environ.get("SEC_USER_AGENT", "research-client")}
 _BASE    = "https://data.sec.gov/api/xbrl/companyfacts"
 _CIK_URL = "https://www.sec.gov/files/company_tickers.json"
 _DELAY   = 0.22   # ≈ 4.5 req/s — below SEC's 10 req/s limit

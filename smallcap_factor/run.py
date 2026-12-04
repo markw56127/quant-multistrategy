@@ -42,9 +42,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from universe_pit import fetch_prices_survivorship_free, fetch_sectors  # noqa: E402
 from data_fundamentals import fetch_factor_fundamentals, fetch_cik_map  # noqa: E402
 from market_cap import add_market_cap  # noqa: E402
+from forward_returns import holding_return  # noqa: E402
 from factors import compute_factor_scores, FACTORS  # noqa: E402
 from construction import long_short_weights, turnover  # noqa: E402
 from universe import fetch_sp600_universe  # noqa: E402
+
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
 
 
 def run_smallcap(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFrame:
@@ -102,7 +108,7 @@ def run_smallcap(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFr
 
         di = dates.get_loc(rd)
         end = min(di + rebal_freq, len(dates) - 1)
-        fwd = (prices.iloc[end] / prices.iloc[di] - 1.0)
+        fwd = holding_return(prices, di, end)
         port_ret = float((w * fwd.reindex(w.index).fillna(0)).sum())
 
         short_gross = float(w[w < 0].abs().sum())

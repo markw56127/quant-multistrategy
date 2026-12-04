@@ -35,7 +35,13 @@ from universe_pit import (  # noqa: E402
     historical_universe, membership_matrix, fetch_prices_survivorship_free,
 )
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from forward_returns import holding_return  # noqa: E402
 from events import build_events, fetch_cik_map  # noqa: E402
+
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
 
 
 def run_pead(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFrame:
@@ -124,7 +130,7 @@ def run_pead(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFrame:
         # Hold rebal_freq days
         di = dates.get_loc(rd)
         ei = min(di + rebal_freq, len(dates) - 1)
-        fwd = (prices.iloc[ei] / prices.iloc[di] - 1).reindex(w.index).fillna(0.0)
+        fwd = holding_return(prices, di, ei).reindex(w.index).fillna(0.0)
         port_ret = float((w * fwd).sum())
 
         # Borrow fee on the short book (added 2026-06): annualised rate charged

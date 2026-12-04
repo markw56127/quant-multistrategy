@@ -39,6 +39,12 @@ import pandas as pd
 import yaml
 from loguru import logger
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 warnings.filterwarnings("ignore")
 
 # ── config (inherited from config.yaml / run.py, nothing new fitted) ──

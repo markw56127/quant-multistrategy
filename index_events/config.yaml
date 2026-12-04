@@ -1,0 +1,168 @@
+# ══════════════════════════════════════════════════════════════════════════
+# PRE-REGISTRATION — index_events (S&P 500 addition / deletion effect)
+#
+# Written and committed BEFORE the first run on real data. The event windows,
+# the expected-return model, the primary test, the bars and the OOS split are
+# all fixed here and may not be edited in response to a result.
+#
+# If a bar is missed, the finding is "missed the bar" — the rule carry_model
+# was killed by. Post-hoc variations run as NEW named configs with their own
+# bars, reported as such (sector_rotation logged 3; all failed).
+# ══════════════════════════════════════════════════════════════════════════
+
+# ── THE MECHANISM (why this is worth testing at all) ──────────────────────
+# Index funds tracking the S&P 500 are contractually obliged to hold the index.
+# When S&P adds a name, every tracker MUST buy it, and must do so near the
+# effective date, regardless of price. That is the cleanest identifiable
+# FORCED COUNTERPARTY in US equities: a large, price-insensitive buyer whose
+# trade is announced in advance and whose motive is not alpha.
+#
+# This is the property none of the technical indicators in technical_research
+# had, and it is the reason this sleeve is worth a run: an edge needs someone
+# on the other side who is willing to lose.
+
+# ── THE HONEST PRIOR (recorded before the run) ────────────────────────────
+# The effect is DOCUMENTED and DECAYING, and the modern literature says it is
+# essentially gone:
+#   Shleifer (1986)              additions +~3%, permanent — demand curves slope
+#   Harris & Gurel (1986)        temporary pressure, fully reverses
+#   Beneish & Whaley (1996)      "the S&P game" — the announcement effect
+#   Chen, Noronha & Singal 2004  asymmetry: adds permanent, deletes temporary
+#   Patel & Welch (2017)         effect much weaker post-2000
+#   Greenwood & Sammon (2022)    "The Disappearing Index Effect" — ~7% in the
+#                                1990s to ~0 by 2020, as indexers grew, spread
+#                                their execution, and arbitrageurs front-ran it
+#
+# Our sample is 2015-2026 — entirely inside the period where Greenwood & Sammon
+# report the effect is dead. THE EXPECTED RESULT IS A NULL. It is pre-registered
+# as such so that a null is reported as a confirmation, not spun as a failure,
+# and so that any positive result faces the scepticism it deserves.
+
+data:
+  start_date: "2015-01-01"
+  end_date:   "2026-06-30"
+  cache_dir:  "cache"
+  benchmark:  "SPY"
+
+# ── EVENTS ────────────────────────────────────────────────────────────────
+# Extracted by diffing consecutive point-in-time membership snapshots in
+# shared/universe_pit.py (the same survivorship-free source every sleeve uses).
+#
+# CRITICAL LIMITATION, stated up front: this dataset gives EFFECTIVE dates
+# (membership as of a date), NOT ANNOUNCEMENT dates. S&P typically announces
+# ~5 business days ahead. So we CANNOT test the classic announcement trade
+# (buy at AD, sell at ED). What we can test is:
+#   - the run-up into the effective date, which contains post-announcement
+#     drift but cannot separate it from the announcement itself
+#   - the post-effective-date REVERSAL, which is the Harris-Gurel vs Shleifer
+#     question and is cleanly identified with an effective date alone
+# The reversal is therefore the PRIMARY hypothesis; the run-up is secondary
+# and explicitly under-identified.
+events:
+  min_price: 5.0             # skip sub-$5 names (bid-ask noise dominates CARs)
+  require_pre_days: 250      # need an estimation window before the event
+  require_post_days: 60      # need the full post window, else the event is dropped
+  drop_multi_event: true     # a name added and deleted within 90d is excluded --
+                             # overlapping windows contaminate both events
+
+# ── EVENT WINDOWS (trading days relative to effective date t=0) ───────────
+windows:
+  run_up:      [-10, -1]     # secondary: post-announcement drift (under-identified)
+  event_day:   [0, 0]
+  reversal_5:  [1, 5]        # PRIMARY: does effective-date pressure revert?
+  reversal_20: [1, 20]       # PRIMARY
+  reversal_60: [1, 60]       # permanent (Shleifer) vs temporary (Harris-Gurel)
+
+primary_window: "reversal_20"
+primary_side: "addition"     # additions are the clean side; see deletion caveat
+
+# ── EXPECTED-RETURN MODEL ─────────────────────────────────────────────────
+# Abnormal return = realised - expected. Market model, beta estimated on a
+# window that ENDS BEFORE the event so the estimate cannot absorb the event.
+expected_return:
+  model: "market_model"      # r_i = alpha + beta * r_mkt + e
+  estimation_window: [-250, -30]
+  min_estimation_obs: 100
+  fallback: "market_adjusted"   # if beta is unestimable, use r_i - r_mkt (beta=1)
+
+  include_alpha: false
+  # ── AMENDED 2026-08-19, MID-RUN. Read this before trusting any result. ──
+  # The original spec said "market_model", which conventionally means
+  # expected return = alpha_hat + beta_hat * r_mkt. On THIS event that is
+  # invalid, and it produced a large false positive on the first run.
+  #
+  # Names are added to the index BECAUSE they ran up, so the estimation window
+  # [-250,-30] is contaminated by the very selection that causes the event.
+  # Measured: mean fitted alpha for additions is +0.1255%/day = +2.51% over 20
+  # days. Subtracting it from every post-event day manufactures a negative
+  # abnormal return of exactly that magnitude:
+  #
+  #   CAR[+1,+20], additions      with fitted alpha : -2.93%  (t = -4.05)
+  #                               alpha forced to 0 : -0.42%  (t = -0.62)
+  #                               market-adjusted   : -0.15%  (t = -0.22)
+  #   corr(fitted alpha, CAR)                       : -0.348
+  #
+  # The first row PASSED ALL FOUR PRE-REGISTERED BARS. It was an artifact of
+  # the expected-return model, not index pressure.
+  #
+  # DISCLOSURE: this is a methodology change made AFTER seeing a result, which
+  # normally invalidates a pre-registration. It is recorded rather than quietly
+  # applied, and two things distinguish it from bar-shopping:
+  #   1. it is a correction for a documented statistical error (fitted alpha
+  #      over a selection-contaminated window), not an adjustment to a bar;
+  #   2. it makes the result WEAKER, not stronger -- it turns a "PASS" into a
+  #      null. Nobody tunes their way toward a null.
+  # The bars below are unchanged.
+  #
+  # General rule worth keeping: never include a fitted alpha when the
+  # estimation window overlaps the selection mechanism. Beta is safe -- it is
+  # a second-moment quantity and is not what the selection sorts on.
+
+# ── TESTS ─────────────────────────────────────────────────────────────────
+# PRIMARY is the calendar-time portfolio, not the cross-sectional CAR t-test.
+# Reason: S&P changes cluster on quarterly rebalance dates, so several events
+# share the same market conditions and their abnormal returns are
+# cross-sectionally CORRELATED. A naive cross-sectional t-test treats them as
+# independent and overstates significance -- the same class of error the
+# Newey-West correction fixes in technical_research. The calendar-time
+# portfolio sidesteps clustering entirely by collapsing all concurrent events
+# into ONE return series per day (Fama 1998; Mitchell & Stafford 2000).
+tests:
+  primary: "calendar_time_portfolio"
+  calendar_time:
+    holding_days: 20         # a name is in the portfolio for 20d after its event
+    weighting: "equal"
+    min_names: 1             # days with no active event contribute no observation
+  secondary: "car_cross_section"
+  car_cluster_by: "event_date"   # cluster SEs by event date, never assume independence
+
+# ── PRE-REGISTERED BARS ───────────────────────────────────────────────────
+bars:
+  alpha: 0.05
+  dev_t_min: 3.0             # repo standard; also ~ the Harvey-Liu-Zhu (2016)
+                             # threshold for a NEW factor after multiple testing
+  oos_sign_match: true
+  min_events: 100            # below this the dev sample is too thin to conclude
+  economic_min_bps: 25       # a CAR under 25bps is not tradeable after costs
+                             # even if statistically significant
+
+oos_start: "2025-01-01"      # repo standard; never inspected during development
+
+# ── KNOWN BIASES (recorded before the run, not discovered after) ──────────
+biases:
+  deletion_survivorship: |
+    Deleted names are disproportionately acquisitions and distress. When a
+    name delists there IS no post-event return, so the deletion sample retains
+    only the survivors -- exactly the wrong tail. Deletion results are
+    therefore OPTIMISTIC by construction and are reported as secondary.
+    Additions have no equivalent problem.
+  addition_momentum: |
+    Names are added BECAUSE they grew into the index, so additions are
+    selected on past performance. Run-up windows are contaminated by momentum;
+    the market model removes market beta but not a momentum tilt.
+  no_announcement_date: |
+    Effective dates only (see events section). The classic AD->ED trade is
+    untestable on this data.
+  small_oos: |
+    ~20-30 events/year means the 2025+ OOS window holds only ~30 additions.
+    An OOS sign check is meaningful; an OOS t-stat is not.

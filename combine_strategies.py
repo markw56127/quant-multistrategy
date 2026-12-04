@@ -18,12 +18,42 @@ calendars), then combined under two schemes:
 Run: python combine_strategies.py
 """
 
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
+# The report tables use box-drawing characters and arrows. A Windows console
+# defaults to cp1252, cannot encode them, and kills the script on its first
+# print -- after all the work is done. Several other sleeves share this latent
+# bug (anything printing '=' banners or '->' arrows).
+for _s in (sys.stdout, sys.stderr):
+    try:
+        if hasattr(_s, "reconfigure"):
+            _s.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 -- console setup must never break a run
+        pass
+
 ROOT = Path(__file__).resolve().parent
+
+# Which factor_model book to combine. `--factor-book` selects between them.
+#   backtest.csv           the sleeve's default run
+#   backtest_baseline.csv  equal-weight sizing, re-run 2026-08 alongside the below
+#   backtest_volsized.csv  inverse predicted-vol sizing (technical_research c20)
+#
+# NOTE: only compare books produced by runs of the SAME VINTAGE. Re-running the
+# identical config months apart gives a different curve — final capital moved
+# 1,441,721 -> 1,509,332 between the original run and 2026-08 — because
+# yfinance back-adjusts prices for later splits/dividends and EDGAR restates
+# fundamentals. Comparing a fresh vol-sized book against a stale baseline would
+# attribute that data drift to the sizing change.
+FACTOR_BOOKS = {
+    "default":  "backtest.csv",
+    "baseline": "backtest_baseline.csv",
+    "volsized": "backtest_volsized.csv",
+}
+
 STRATS = {
     "factor_vq": ROOT / "factor_model"   / "results" / "backtest.csv",
     "pead":      ROOT / "earnings_model" / "results" / "backtest.csv",
@@ -57,8 +87,20 @@ def stats(r: pd.Series, label: str) -> dict:
             "max_dd": dd, "ann_vol": r.std() * np.sqrt(ANNUALISE), "n": len(r)}
 
 
-def main():
-    rets = {k: net_monthly_returns(p) for k, p in STRATS.items()}
+def main(factor_book: str = "default"):
+    strats = dict(STRATS)
+    if factor_book != "default":
+        cand = ROOT / "factor_model" / "results" / FACTOR_BOOKS[factor_book]
+        if not cand.exists():
+            raise FileNotFoundError(
+                f"{cand} not found -- generate it with:\n"
+                f"  cd factor_model && python run.py "
+                f"--config config_volsizing.yaml "
+                f"--out results/{FACTOR_BOOKS[factor_book]}")
+        strats["factor_vq"] = cand
+        print(f"factor book: {FACTOR_BOOKS[factor_book]}\n")
+
+    rets = {k: net_monthly_returns(p) for k, p in strats.items()}
     panel = pd.DataFrame(rets).dropna()
     print(f"Common months: {len(panel)}  ({panel.index[0].date()} → {panel.index[-1].date()})\n")
 
@@ -120,4 +162,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+    ap = argparse.ArgumentParser(description="Multi-strategy combiner")
+    ap.add_argument("--factor-book", choices=list(FACTOR_BOOKS), default="default",
+                    help="which factor_model book to combine (see FACTOR_BOOKS)")
+    main(ap.parse_args().factor_book)

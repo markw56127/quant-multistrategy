@@ -1,5 +1,8 @@
 # Earnings PEAD Model
 
+> **DATA AUDIT (2026-12-02), current numbers:** Sharpe −0.16 dev / +1.30 OOS (18 periods, SE ≈ 0.8, not evidence of an edge). Numbers below predate
+> this fix. See [../DATA_AUDIT_2026-12.md](../DATA_AUDIT_2026-12.md).
+
 **Status:** RETIRED on true OOS — survivorship-free, execution-honest (2026-06).
 
 > **TRUE-OOS UPDATE (2026-06):** the dev-period drift below (Sharpe ~0.3–0.5,

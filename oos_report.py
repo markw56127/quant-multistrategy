@@ -26,6 +26,12 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 ROOT = Path(__file__).resolve().parent
 STRATS = {
     "factor_vq": ROOT / "factor_model"   / "results" / "backtest.csv",

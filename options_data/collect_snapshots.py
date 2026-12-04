@@ -40,6 +40,12 @@ import yfinance as yf
 from safeio import atomic, time_limit
 from loguru import logger
 
+import sys
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 DEFAULT_TICKERS = ["SPY", "QQQ", "IWM", "^SPX", "^VIX"]
 VIX_INDICES = ["^VIX9D", "^VIX", "^VIX3M"]
 ROOT = Path(__file__).resolve().parent / "snapshots"
@@ -134,28 +140,109 @@ def load_vix_term_structure() -> pd.DataFrame:
     return df[~df.index.duplicated(keep="last")].sort_index()
 
 
-def main() -> None:
+def collected_days() -> list:
+    """Dates that have at least one chain parquet on disk."""
+    if not ROOT.exists():
+        return []
+    out = []
+    for d in sorted(ROOT.iterdir()):
+        if d.is_dir() and len(d.name) == 10 and any(d.glob("*.parquet")):
+            try:
+                out.append(dt.date.fromisoformat(d.name))
+            except ValueError:
+                continue
+    return out
+
+
+def coverage_report(verbose: bool = False) -> int:
+    """
+    Compare collected days against actual NYSE trading days and report gaps.
+
+    This exists because the only way this collector fails is SILENTLY. Options
+    history cannot be backfilled for free — a day not collected is gone
+    permanently — so a missing snapshot must be noisy, not invisible. The
+    collector ran for weeks with zero output on disk and nothing said a word.
+
+    Trading days come from SPY's actual price history rather than a weekday
+    count, so market holidays are not miscounted as misses.
+
+    Returns the number of missing trading days.
+    """
+    days = collected_days()
+    if not days:
+        logger.warning("COVERAGE: no chain snapshots on disk at all. "
+                       "If this collector is meant to be scheduled, it is not running.")
+        return -1
+
+    try:
+        hist = yf.download("SPY", start=min(days).isoformat(), progress=False,
+                           auto_adjust=True)
+        trading = {d.date() for d in hist.index}
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"COVERAGE: could not fetch trading calendar ({e})")
+        return 0
+
+    have = set(days)
+    # only count days at or before the newest collected day; future days aren't misses
+    expected = {d for d in trading if min(days) <= d <= max(max(days), dt.date.today())}
+    missing = sorted(expected - have)
+
+    span = f"{min(days)} -> {max(days)}"
+    pct = 100.0 * len(have & expected) / max(1, len(expected))
+    logger.info(f"COVERAGE: {len(have & expected)}/{len(expected)} trading days "
+                f"({pct:.0f}%) over {span}")
+    if missing:
+        logger.warning(f"COVERAGE: {len(missing)} MISSING trading day(s) — "
+                       f"permanently unrecoverable")
+        show = missing if verbose else missing[-10:]
+        for d in show:
+            logger.warning(f"  missing: {d}")
+        if not verbose and len(missing) > 10:
+            logger.warning(f"  ... and {len(missing) - 10} earlier "
+                           f"(--check lists all)")
+    return len(missing)
+
+
+def main() -> int:
     time_limit(20 * 60)                     # a stuck run must not block later slots
-    from netwait import before_open, wait_for_network
-    if before_open():
-        logger.info("market has not opened today: no chains captured")
-        return
-    if not wait_for_network():
-        raise SystemExit(1)
     ap = argparse.ArgumentParser()
     ap.add_argument("--tickers", nargs="*", default=DEFAULT_TICKERS)
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--check", action="store_true",
+                    help="audit coverage and exit without collecting")
     args = ap.parse_args()
+
+    if args.check:
+        coverage_report(verbose=True)
+        return 0
+
+    from netwait import before_open, wait_for_network
+    if before_open():
+        logger.info("market has not opened today: no chains captured")
+        return 0
+    if not wait_for_network():
+        return 1
 
     day_dir = ROOT / dt.date.today().isoformat()
     day_dir.mkdir(parents=True, exist_ok=True)
+
+    failures = []
     for tk in args.tickers:
         try:
             snapshot_ticker(tk, day_dir, args.force)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.error(f"{tk}: {e}")
+            failures.append(tk)
     append_vix_term_structure()
+    coverage_report()
+
+    if failures:
+        # Non-zero exit so a scheduler (Task Scheduler / cron) surfaces the
+        # failure instead of recording a green run that collected nothing.
+        logger.error(f"{len(failures)} ticker(s) failed: {failures}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

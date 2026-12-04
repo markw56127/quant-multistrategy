@@ -32,6 +32,11 @@ from loguru import logger
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "sector_model"))
 from signals.sector_rotation import _MACRO_BETAS, fetch_macro_data  # noqa: E402
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 
 def fetch_etf_prices(tickers, start, end, cache_dir="cache") -> pd.DataFrame:
     p = Path(cache_dir) / f"etf_prices_{start}_{end}.parquet"

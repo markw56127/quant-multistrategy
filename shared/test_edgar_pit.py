@@ -7,7 +7,7 @@ Needs the cached facts (factor_model/cache/edgar_pit). Run:
 
 import pandas as pd
 
-from edgar_pit import fetch, ttm_flow, instant
+from edgar_pit import REPO, fetch, ttm_flow, instant
 
 OCF = ["NetCashProvidedByUsedInOperatingActivities",
        "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"]
@@ -31,7 +31,7 @@ CASES = [
 
 
 def _val(t, d, fn, tags):
-    facts = fetch([t], None)[t]
+    facts = fetch([t], str(REPO / "factor_model" / "cache"))[t]
     return float(fn(facts, tags, pd.DatetimeIndex([d])).iloc[0]) / 1e9
 
 

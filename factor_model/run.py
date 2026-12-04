@@ -42,10 +42,17 @@ from universe_pit import (  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from data_fundamentals import fetch_factor_fundamentals, fetch_cik_map  # noqa: E402
 from market_cap import add_market_cap  # noqa: E402
+from forward_returns import holding_return  # noqa: E402
 from factors import compute_factor_scores, FACTORS  # noqa: E402
 from construction import (  # noqa: E402
     long_short_weights, long_only_weights, buffered_long_short_weights, turnover,
+    vol_scaled_weights,
 )
+
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
 
 
 def run_factor_model(cfg: dict, out_path: str = "results/backtest.csv") -> pd.DataFrame:
@@ -129,6 +136,17 @@ def run_factor_model(cfg: dict, out_path: str = "results/backtest.csv") -> pd.Da
     if buffer_mult and mode == "long_short":
         logger.info(f"Buffered membership: entry {quantile:.0%}, hold {quantile*buffer_mult:.0%}")
 
+    # Optional inverse-predicted-vol sizing (technical_research cluster c20).
+    # Selection is untouched; only the weights within each side change, so the
+    # comparison against the equal-weight book isolates SIZING.
+    vol_panel = None
+    if pf.get("vol_sizing"):
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "technical_research"))
+        from vol_sizing import predicted_vol_panel  # noqa: PLC0415
+        vol_panel = predicted_vol_panel()
+        logger.info(f"Vol sizing ON: forecast panel {vol_panel.shape}, "
+                    f"max weight ratio {pf.get('vol_max_ratio', 4.0)}x")
+
     for i, rd in enumerate(rebal_dates):
         # Point-in-time members on this date
         members = None
@@ -151,6 +169,13 @@ def run_factor_model(cfg: dict, out_path: str = "results/backtest.csv") -> pd.Da
         if w.empty:
             continue
 
+        if vol_panel is not None:
+            # asof: use the most recent forecast at or before rd (never after)
+            idx = vol_panel.index[vol_panel.index <= rd]
+            if len(idx):
+                w = vol_scaled_weights(w, vol_panel.loc[idx[-1]],
+                                       max_ratio=pf.get("vol_max_ratio", 4.0))
+
         # Transaction cost on turnover
         to = turnover(prev_w, w)
         capital *= (1.0 - to * tcost)
@@ -158,8 +183,7 @@ def run_factor_model(cfg: dict, out_path: str = "results/backtest.csv") -> pd.Da
         # Hold until next rebalance
         date_idx = dates.get_loc(rd)
         end_idx  = min(date_idx + rebal_freq, len(dates) - 1)
-        fwd = np.log(prices.iloc[end_idx] / prices.iloc[date_idx])  # log returns per stock
-        fwd_simple = np.exp(fwd) - 1
+        fwd_simple = holding_return(prices, date_idx, end_idx)
 
         port_ret = float((w * fwd_simple.reindex(w.index).fillna(0)).sum())
 

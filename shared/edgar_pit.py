@@ -29,13 +29,16 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import requests
 from loguru import logger
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "sector_model"))
-from data.sec_edgar import _fetch_facts, fetch_cik_map  # noqa: E402
+from data.sec_edgar import _BASE, _HEADERS, fetch_cik_map  # noqa: E402
 
-CACHE = REPO / "factor_model" / "cache" / "edgar_pit"
+# v2 (2026-12-02): adds EPS, cost-of-goods and weighted-share facts. A separate directory,
+# because v1 files lack those tags and would read as "company does not report it".
+CACHE = REPO / "factor_model" / "cache" / "edgar_pit_v2"
 TAGS = [
     "NetCashProvidedByUsedInOperatingActivities",
     "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations",
@@ -53,18 +56,33 @@ TAGS = [
     # inputs to the existing value/quality factors, re-derived point-in-time
     "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "SalesRevenueNet",
     "RevenueFromContractWithCustomerIncludingAssessedTax",
-    "GrossProfit", "CostOfRevenue", "CostOfGoodsAndServicesSold",
+    "GrossProfit", "CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold",
     "StockholdersEquity", "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
 ]
+EPS_TAGS = ["EarningsPerShareDiluted", "EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"]
+WSHARE_TAGS = ["WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"]
+UNITS = {**{t: "USD" for t in TAGS}, **{t: "USD/shares" for t in EPS_TAGS}, **{t: "shares" for t in WSHARE_TAGS}}
 FORMS = {"10-Q", "10-K", "10-Q/A", "10-K/A"}
 DELAY = 0.22
+
+# SEC's ticker file maps a ticker to its CURRENT registrant only. Entity names were checked
+# against EDGAR on 2026-12-02.
+# Replaced: the mapping is missing, or points at the wrong entity.
+CIK_OVERRIDE = {t: f"{c:010d}" for t, c in {
+    "AEP": 4904, "EQR": 906107, "AET": 1122304, "ANDV": 50104, "COL": 1137411, "ESRX": 1532063,
+    "HAR": 800459, "HOT": 316206, "SCG": 754737, "TWX": 1105705, "EVHC": 1678531}.items()}
+# Same listed business under an earlier registrant (holding-company reorganisations, mergers
+# where the price history continues). Used only for filings before the successor's first.
+PREDECESSORS = {t: [f"{c:010d}" for c in cs] for t, cs in {
+    "XOM": [34088], "BLK": [1364742], "APA": [6769], "AVGO": [1649338, 1441634], "CI": [701221],
+    "DIS": [1001039], "FTI": [1135152], "BG": [1144519], "XRX": [108772], "DXC": [23082]}.items()}
 
 
 def _extract(facts: dict) -> pd.DataFrame:
     gaap = facts.get("facts", {}).get("us-gaap", {})
     rows = []
-    for tag in TAGS:
-        for e in gaap.get(tag, {}).get("units", {}).get("USD", []):
+    for tag, unit in UNITS.items():
+        for e in gaap.get(tag, {}).get("units", {}).get(unit, []):
             if e.get("form") not in FORMS or e.get("end") is None:
                 continue
             rows.append({"tag": tag, "start": e.get("start"), "end": e["end"],
@@ -81,6 +99,22 @@ def _extract(facts: dict) -> pd.DataFrame:
     return df
 
 
+def _download(cik: str):
+    """Company facts JSON, or None if SEC has none (404). Any other failure raises after
+    retries: a network error must never be cached as "this company has no data"."""
+    for attempt in range(4):
+        try:
+            r = requests.get(f"{_BASE}/CIK{cik}.json", headers=_HEADERS, timeout=30)
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            return r.json()
+        except (requests.RequestException, ValueError) as e:
+            err = e
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"EDGAR download failed for CIK {cik}: {err}")
+
+
 def fetch(tickers, cik_cache_dir) -> dict:
     """Fetch (or load cached) long-format facts for each ticker."""
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -90,10 +124,17 @@ def fetch(tickers, cik_cache_dir) -> dict:
     if todo:
         logger.info(f"EDGAR: fetching {len(todo)} tickers ({len(tickers) - len(todo)} cached)")
     for i, t in enumerate(todo):
-        cik = cik_map.get(t) or cik_map.get(t.replace("-", "."))
-        facts = _fetch_facts(cik) if cik else None
+        cik = CIK_OVERRIDE.get(t) or cik_map.get(t) or cik_map.get(t.replace("-", "."))
+        facts = _download(cik) if cik else None
         time.sleep(DELAY)
         df = _extract(facts) if facts else pd.DataFrame(columns=["tag", "start", "end", "filed", "val", "form"])
+        for old in PREDECESSORS.get(t, []):
+            facts = _download(old)
+            time.sleep(DELAY)
+            prior = _extract(facts) if facts else df.iloc[0:0]
+            if len(df):
+                prior = prior[prior.filed < df.filed.min()]
+            df = pd.concat([prior, df], ignore_index=True) if len(prior) else df
         df.to_parquet(CACHE / f"{t}.parquet")
         if i % 50 == 0:
             logger.info(f"  {i}/{len(todo)}")

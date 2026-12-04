@@ -22,6 +22,11 @@ sys.path.insert(0, str(Path(__file__).parent))
 from train import load_config, run
 from backtest.engine import SectorBacktest
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 SECTOR_CONFIGS = {
     "semis":        "config/sectors/semis.yaml",
     "it_software":  "config/sectors/it_software.yaml",

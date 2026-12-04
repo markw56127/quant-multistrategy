@@ -40,6 +40,11 @@ from xgboost import XGBRegressor
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_panel import build_panel  # noqa: E402
 
+# UTF-8 console: reports print box-drawing/arrow glyphs that a Windows
+# cp1252 console cannot encode, which would crash the run at report time.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "shared"))
+import console  # noqa: F401,E402  -- imported for its side effect
+
 warnings.filterwarnings("ignore")
 CFG = yaml.safe_load(open(Path(__file__).resolve().parent / "config.yaml"))["bakeoff"]
 FEATS = CFG["features"]
