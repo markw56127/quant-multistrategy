@@ -50,6 +50,8 @@ def signal_day_for(today: dt.date):
 
 
 if __name__ == "__main__":
+    from safeio import time_limit
+    time_limit(75 * 60)                      # ~500 surfaces take 20-25 min; a stuck run must not block later slots
     today = dt.date.today()
     for d in run_daily.days():                       # surfaces for any day not yet processed
         run_daily.process(d)

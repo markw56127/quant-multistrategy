@@ -36,6 +36,8 @@ from pathlib import Path
 
 import pandas as pd
 import yfinance as yf
+
+from safeio import atomic, time_limit
 from loguru import logger
 
 DEFAULT_TICKERS = ["SPY", "QQQ", "IWM", "^SPX", "^VIX"]
@@ -98,7 +100,7 @@ def snapshot_ticker(ticker: str, day_dir: Path, force: bool, max_days: int = Non
     if strike_band is not None and spot:
         full = full[(full.strike / spot - 1).abs() <= strike_band]
     full["underlying"], full["spot"], full["fetched_utc"] = ticker, spot, ts
-    full.to_parquet(out)
+    atomic(out, full.to_parquet)
     logger.info(f"{ticker}: {len(full):,} contracts across {len(expiries)} expiries "
                 f"(spot={spot}) → {out.relative_to(ROOT.parent) if out.is_relative_to(ROOT.parent) else out}")
 
@@ -116,7 +118,7 @@ def append_vix_term_structure() -> None:
         logger.warning("VIX indices: no data")
         return
     out = d / f"{dt.date.today().isoformat()}.csv"
-    close.to_csv(out)
+    atomic(out, close.to_csv)
     logger.info(f"VIX term structure: {len(close)} days → {out.relative_to(ROOT.parent)}")
 
 
@@ -133,6 +135,7 @@ def load_vix_term_structure() -> pd.DataFrame:
 
 
 def main() -> None:
+    time_limit(20 * 60)                     # a stuck run must not block later slots
     from netwait import before_open, wait_for_network
     if before_open():
         logger.info("market has not opened today: no chains captured")

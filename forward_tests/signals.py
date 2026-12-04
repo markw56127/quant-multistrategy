@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parent
 sys.path.insert(0, str(REPO / "options_data"))
 from collect_extras import CORE  # noqa: E402  (the frozen 50)
+from safeio import atomic  # noqa: E402
 EST = REPO / "options_data" / "estimates"
 PARAMS = REPO / "vol_surface" / "results" / "params"
 
@@ -55,7 +56,7 @@ def compute(day: str) -> pd.DataFrame:
     out = pd.concat([f1_revisions(day), f2_f3_options(day)], axis=1)
     out.index.name = "ticker"
     (ROOT / "signals").mkdir(exist_ok=True)
-    out.to_csv(ROOT / "signals" / f"{day}.csv")
+    atomic(ROOT / "signals" / f"{day}.csv", out.to_csv)
     return out
 
 

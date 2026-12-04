@@ -128,6 +128,13 @@ failures after 10-02.
 - Legacy files kept: `snapshots/vix_term_structure.csv` (through 2026-10-07) and
   `etf_aum_legacy_until_2026-10-07.csv` (already split into `etf_aum/`).
 
+**Every job has a hard time limit** (`safeio.py`: index chains 20 min, stock chains 40, bars 15,
+estimates + ETF assets 45, nightly check 5, surfaces + signals 75), enforced by SIGALRM even
+inside a hung network call, so a stuck run can't block later slots. All files are written
+to `<name>.tmp` and renamed, so a killed job never leaves a half-written file that retries
+would skip. The nightly alert runs on the same Mac, so it cannot report the Mac's own jobs
+being stuck or off.
+
 **Lid closed works, mostly.** On power, a closed Mac still wakes briefly every few minutes;
 launchd runs overdue jobs then, and `caffeinate` holds it awake until they finish. But a
 job can start before the network is up. Every collector now waits up to 5 minutes for
@@ -140,7 +147,7 @@ close.
 |---|---|---|
 | 2026-07-07 → 09-25 | everything | collector never scheduled |
 | 2026-10-05 (Mon) | index + stock chains, ETF assets | Mac asleep (dark wakes only); jobs froze mid-run |
-| 2026-11-24 → 12-02 | all chains, estimates and ETF assets; also 11-23 stock chains, estimates, ETF assets. 1-minute bars backfilled 2026-12-02 | network down on 11-24; later cause unconfirmed |
+| 2026-11-24 → 12-03 | all chains, estimates and ETF assets (12-03 recovered post-close; its chains are after-hours); also 11-23 stock chains, estimates, ETF assets. 1-minute bars backfilled | **likely stuck jobs, not the Mac being off:** the network dropped on 11-24, and every job's log (even the network-free nightly check) went silent until a restart on 12-03 18:13. On 12-03 the Mac was awake on AC through the window. launchd never starts a job while an earlier copy runs, so stuck runs block all later slots. Fixed: every job now has a hard time limit (`safeio.time_limit`), and all writes are atomic |
 | 2026-10-13 (Tue) | index chains captured **after hours** (15:06 PT), flagged and unrecoverable; stock chains fine (12:52) | lid closed: the 12:30 run started before the network was up (`curl: (6) Could not resolve host`); the next try was post-close |
 | 2026-10-08 (Thu) | nothing lost: ETF assets failed at 14:00 and 16:00 (iCloud placeholder), filled at 18:14 | iCloud Optimize Storage |
 | 2026-10-06 (Tue) | *recovered* 2026-10-07 01:00 PT from Tuesday's close (see `snapshots/2026-10-06/RECOVERED.txt`) | same |

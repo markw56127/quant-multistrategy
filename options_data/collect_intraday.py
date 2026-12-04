@@ -23,6 +23,8 @@ import pandas as pd
 import yfinance as yf
 from loguru import logger
 
+from safeio import atomic, time_limit
+
 ROOT = Path(__file__).resolve().parent
 OUT = ROOT / "intraday"
 TICKERS = [
@@ -68,7 +70,8 @@ def main(force=False):
         p = OUT / f"{d}.parquet"
         if p.exists() and not force:
             continue
-        g.drop(columns="date_et").sort_values(["ticker", "ts_utc"]).to_parquet(p, index=False)
+        out = g.drop(columns="date_et").sort_values(["ticker", "ts_utc"])
+        atomic(p, lambda t: out.to_parquet(t, index=False))
         written.append(f"{d} ({g.ticker.nunique()} tickers, {len(g):,} bars)")
     missing = sorted(set(TICKERS) - set(df.ticker.unique()))
     if missing:
@@ -77,6 +80,7 @@ def main(force=False):
 
 
 if __name__ == "__main__":
+    time_limit(15 * 60)
     from netwait import wait_for_network
     if not wait_for_network():
         raise SystemExit(1)

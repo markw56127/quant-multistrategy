@@ -31,6 +31,7 @@ import yfinance as yf
 from loguru import logger
 
 from collect_snapshots import snapshot_ticker
+from safeio import atomic, time_limit
 
 ROOT = Path(__file__).resolve().parent
 SNAP, EST, AUM = ROOT / "snapshots", ROOT / "estimates", ROOT / "etf_aum"
@@ -153,7 +154,7 @@ def estimates(force):
     df = pd.DataFrame(rows, columns=["ticker", "table", "period", "field", "value"])
     df["value"] = df["value"].astype(str)                       # mixed types: keep exact text
     df["fetched_utc"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
-    df.to_parquet(out, index=False)
+    atomic(out, lambda t: df.to_parquet(t, index=False))
     logger.info(f"estimates: {df.ticker.nunique()}/{len(members)} tickers, {len(df):,} rows → {out.name}"
                 + (f"; failed: {bad[:20]}{'…' if len(bad) > 20 else ''}" if bad else ""))
 
@@ -178,12 +179,14 @@ def etf_aum(force):
                      "fetched_utc": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")})
         time.sleep(0.25)
     new = pd.DataFrame(rows)
-    new.to_csv(out, index=False)
+    atomic(out, lambda t: new.to_csv(t, index=False))
     logger.info(f"etf_aum: {new.total_assets.notna().sum()}/{len(ETFS)} with total assets, "
                 f"{new.shares_outstanding.notna().sum()} with shares outstanding → etf_aum/{out.name}")
 
 
 PARTS = {"stock_options": stock_options, "estimates": estimates, "etf_aum": etf_aum}
+
+LIMITS = {"stock_options": 40 * 60, "estimates": 35 * 60, "etf_aum": 10 * 60}   # seconds
 
 if __name__ == "__main__":
     from netwait import wait_for_network
@@ -193,6 +196,7 @@ if __name__ == "__main__":
     ap.add_argument("--part", nargs="+", default=list(PARTS), choices=list(PARTS))
     ap.add_argument("--force", action="store_true")
     a = ap.parse_args()
+    time_limit(sum(LIMITS[p] for p in a.part))  # a stuck run must not block later slots
     for p in a.part:
         t0 = time.time()
         try:

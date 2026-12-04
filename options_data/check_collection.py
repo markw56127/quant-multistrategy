@@ -55,6 +55,8 @@ def notify(title: str, msg: str):
 
 
 if __name__ == "__main__":
+    from safeio import time_limit
+    time_limit(5 * 60)
     day = sys.argv[1] if len(sys.argv) > 1 else dt.date.today().isoformat()
     if dt.date.fromisoformat(day).weekday() >= 5:
         print(f"{day}: weekend, nothing expected")

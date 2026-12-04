@@ -21,6 +21,7 @@ from surface import build_surface, SNAP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "options_data"))
 from collect_extras import CORE  # noqa: E402  (the frozen forward-test 50)
+from safeio import atomic  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 OUT_P, OUT_S = ROOT / "results" / "params", ROOT / "results" / "svi"
@@ -49,12 +50,12 @@ def process(day, rebuild=False):
                 logger.warning(f"{day} {und}: too few fitted expiries")
                 continue
             rows.append({**s.summary(), "kind": "index" if und in INDEX else "stock", "core": und in CORE})
-            s.expiries.to_csv(OUT_S / day / f"{und}.csv", index=False)
+            atomic(OUT_S / day / f"{und}.csv", lambda t: s.expiries.to_csv(t, index=False))
         except Exception as e:
             logger.warning(f"{day} {und}: {e}")
     if rows:
         OUT_P.mkdir(parents=True, exist_ok=True)
-        pd.DataFrame(rows).to_csv(out, index=False)
+        atomic(out, lambda t: pd.DataFrame(rows).to_csv(t, index=False))
         logger.info(f"{day}: {len(rows)} surfaces")
     return True
 
@@ -75,7 +76,7 @@ def resummarize(day):
         s = Surface(und, day, float(old.loc[und, "spot"]), "regular" if regular else "after_hours",
                     pd.read_csv(f), pd.DataFrame(index=range(int(old.loc[und, "n_points"]))))
         rows.append({**s.summary(), "kind": old.loc[und, "kind"], "core": und in CORE})
-    pd.DataFrame(rows).to_csv(OUT_P / f"{day}.csv", index=False)
+    atomic(OUT_P / f"{day}.csv", lambda t: pd.DataFrame(rows).to_csv(t, index=False))
 
 
 def load_params():

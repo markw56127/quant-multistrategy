@@ -43,8 +43,10 @@ were fixed so it follows the protocol as written: (1) after-hours surfaces count
 had not run was dropped on Thursday instead of computed; (3) chains could be captured before
 the open, blocking the real capture.
 
-**Missed week: 2026-11-25.** No data was captured (collection was down 2026-11-24 to 12-02),
-and the Thursday fallback was Thanksgiving. Signal files through 2026-11-18 were written
+**Missed weeks: 2026-11-25 and 2026-12-02.** No regular-session chains were captured
+from 2026-11-24 to 2026-12-03 (stuck scheduled jobs, see `../options_data/README.md`). The
+11-25 fallback was Thanksgiving; the 12-03 fallback's chains were recovered only after
+hours, which the protocol excludes. Signal files through 2026-11-18 were written
 locally on schedule but first committed to git on 2026-12-02.
 
 ## Protocol
