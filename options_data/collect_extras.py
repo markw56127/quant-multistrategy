@@ -67,7 +67,8 @@ def retry(fn, what, tries=3, base=2.0):
 
 
 def today():
-    return dt.date.today().isoformat()
+    from netwait import market_day
+    return market_day()                 # previous session's date before the open (see netwait)
 
 
 # ─────────────────────────────────────────────────────────── stock options

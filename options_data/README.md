@@ -162,12 +162,28 @@ job can start before the network is up. Every collector now waits up to 5 minute
 Yahoo's host to resolve (`netwait.py`), and the chain jobs retry twice before the 13:00 PT
 close.
 
+### Launcher outside iCloud (2026-12-17)
+
+All jobs now run through `~/Library/Application Support/trading_model/run_job.sh` (repo copy
+in `runtime/`; install by copying it back there). It sits outside the iCloud Desktop, and it
+logs every run to `~/Library/Logs/trading_model/runner.log`: start, whether the script is
+readable by Python, exit code, stderr tail. From 2026-12-09, scheduled runs during sleep
+wake-ups died within a second (power log: caffeinate `ClientDied`, duration 00:00:00)
+before any job logging started. Manual runs while awake work. `runtime/probe.sh`
+(launchd `com.markwang.probe`, every 15 min) records which of Desktop read/write, local
+read, network and imports work at each wake. Note: under launchd, `head` is denied
+Desktop access by macOS privacy controls while Python is allowed, so probes test with Python.
+
+Estimates and ETF assets captured before the open are now labeled with the previous
+session (`netwait.market_day`), which is the data they hold.
+
 ### Gap log
 
 | dates | what was lost | cause |
 |---|---|---|
 | 2026-07-07 → 09-25 | everything | collector never scheduled |
 | 2026-10-05 (Mon) | index + stock chains, ETF assets | Mac asleep (dark wakes only); jobs froze mid-run |
+| 2026-12-09 → 12-16 | all chains, estimates, ETF assets (12-16 estimates/assets recovered after the close); bars backfilled | scheduled runs die instantly during sleep wake-ups; diagnosis in progress (launcher + probe) |
 | 2026-11-24 → 12-03 | all chains, estimates and ETF assets (12-03 recovered post-close; its chains are after-hours); also 11-23 stock chains, estimates, ETF assets. 1-minute bars backfilled | **likely stuck jobs, not the Mac being off:** the network dropped on 11-24, and every job's log (even the network-free nightly check) went silent until a restart on 12-03 18:13. On 12-03 the Mac was awake on AC through the window. launchd never starts a job while an earlier copy runs, so stuck runs block all later slots. Fixed: every job now has a hard time limit (`safeio.time_limit`), and all writes are atomic |
 | 2026-10-13 (Tue) | index chains captured **after hours** (15:06 PT), flagged and unrecoverable; stock chains fine (12:52) | lid closed: the 12:30 run started before the network was up (`curl: (6) Could not resolve host`); the next try was post-close |
 | 2026-10-08 (Thu) | nothing lost: ETF assets failed at 14:00 and 16:00 (iCloud placeholder), filled at 18:14 | iCloud Optimize Storage |

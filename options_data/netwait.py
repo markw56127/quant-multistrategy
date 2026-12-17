@@ -18,6 +18,21 @@ def before_open(now=None) -> bool:
     return et.weekday() >= 5 or (et.hour, et.minute) < (9, 30)
 
 
+def market_day(now=None) -> str:
+    """The session a capture describes: today once the market has opened, otherwise the previous
+    weekday. Estimates/ETF assets fetched at 00:15 Thursday are Wednesday's end-of-day values, and
+    labeling them Thursday would make the real Thursday capture skip as 'already collected'."""
+    import datetime as dt
+    from zoneinfo import ZoneInfo
+    et = (now or dt.datetime.now(dt.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    d = et.date()
+    if before_open(now):
+        d -= dt.timedelta(days=1)
+        while d.weekday() >= 5:
+            d -= dt.timedelta(days=1)
+    return d.isoformat()
+
+
 def wait_for_network(host="query1.finance.yahoo.com", timeout=300, step=10):
     t0 = time.time()
     while True:

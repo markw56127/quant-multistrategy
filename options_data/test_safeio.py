@@ -46,3 +46,13 @@ def test_atomic_leaves_nothing_on_failure():
     assert not target.exists() and not list(d.iterdir())
     atomic(target, lambda t: t.write_text("ok"))
     assert target.read_text() == "ok" and [p.name for p in d.iterdir()] == ["x.parquet"]
+
+
+def test_market_day_labels_pre_open_as_previous_session():
+    import datetime as dt
+    from netwait import market_day
+    U = dt.timezone.utc
+    assert market_day(dt.datetime(2026, 12, 17, 8, 15, tzinfo=U)) == "2026-12-16"    # Thu 03:15 ET
+    assert market_day(dt.datetime(2026, 12, 17, 22, 0, tzinfo=U)) == "2026-12-17"    # Thu 17:00 ET
+    assert market_day(dt.datetime(2026, 12, 21, 9, 0, tzinfo=U)) == "2026-12-18"     # Mon pre-open -> Fri
+    assert market_day(dt.datetime(2026, 12, 19, 18, 0, tzinfo=U)) == "2026-12-18"    # Saturday -> Fri
