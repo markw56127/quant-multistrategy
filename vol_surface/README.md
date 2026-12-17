@@ -70,3 +70,40 @@ about 20–25 minutes a day for ~500 names.
 - **Variance risk premium:** over 13 days, SPY realized 10.1% (5-minute bars plus the
   overnight gap; 38% of variance is overnight) against VIX at 15.4%, so implied ran 1.5×
   realized.
+
+
+## Geometry and PDEs: local vol and short-time geodesics (2026-12-17, exploratory)
+
+`geometry.py` (known-answer tests in `test_geometry.py`): Dupire local vol from the SVI
+surface, σ_loc² = ∂_T w / g(k), where g is the butterfly-density function already checked
+above, so no-arbitrage ⇔ positive local variance. Also the risk-neutral density
+(Breeden–Litzenberger, verified against finite differences of option prices).
+
+**The geometric test.** Under local vol the metric ds = dx/σ_loc(x) governs short-time
+behavior (Varadhan). Berestycki–Busca–Florent: as T → 0, implied vol is the harmonic mean of
+local vol along the geodesic from spot to strike, and near the money the implied skew is
+½ the local skew. Results on 35 regular-session SPX days (~960 slices to 120 days; 3%
+of slices with any negative local variance excluded):
+
+| maturity | ½-rule: implied skew ÷ local skew | geodesic error (±1 sd), local vol at T | same, time-averaged local vol |
+|---|---|---|---|
+| ≤ 7 d | **0.498** | 1.67 vol pts | 1.53 |
+| 7–14 d | 0.522 | 2.01 | 0.88 |
+| 14–30 d | 0.552 | 2.30 | **0.34** |
+| 30–60 d | 0.599 | 1.77 | **0.44** |
+| 60–120 d | 0.611 | 0.59 | 0.67 |
+
+- **The ½ rule holds:** ≈ 0.50 at the shortest maturities, drifting as T grows, which is the
+  signature of an exact short-time limit with O(T) corrections.
+- **The level formula needs time-averaging.** SPX variance is strongly time-inhomogeneous
+  (steep early term structure, event dates), so implied vol at T must be compared with
+  local variance averaged over [0, T], not taken at T. With that, the error falls ~6× at
+  14–60 days and then grows with T, as an O(T) correction should. The ≤ 7-day bucket is
+  limited by numerics: local variance before the first listed expiry is held flat, and the
+  shortest SVI slices are unstable.
+- This study was exploratory and not pre-registered. The time-averaged version was added
+  after seeing the first result, for the reason above, and both are reported.
+
+Natural next steps: the stochastic-vol side of the geometry (SABR's hyperbolic-plane
+heat kernel behind Hagan's formula, and Heston), fit to these slices and compared
+with SVI.
