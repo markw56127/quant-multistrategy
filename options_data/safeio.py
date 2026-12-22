@@ -16,6 +16,16 @@ import signal
 from pathlib import Path
 
 
+SF_DATALESS = 0x40000000          # macOS: file content lives only in iCloud (Optimize Mac Storage)
+
+
+def is_dataless(path) -> bool:
+    """True if the file is an iCloud placeholder. A foreground program that opens one triggers a
+    download, but a background (launchd) job gets `[Errno 11] Resource deadlock avoided`.
+    stat() only reads metadata, so this check works on placeholders."""
+    return bool(os.stat(path).st_flags & SF_DATALESS)
+
+
 def time_limit(seconds: int) -> None:
     """Kill this process after `seconds`. Python installs no SIGALRM handler, so the default
     action (terminate) applies even inside blocking system calls."""

@@ -107,3 +107,84 @@ of slices with any negative local variance excluded):
 Natural next steps: the stochastic-vol side of the geometry (SABR's hyperbolic-plane
 heat kernel behind Hagan's formula, and Heston), fit to these slices and compared
 with SVI.
+
+## SABR and the hyperbolic plane (2026-12-21, exploratory, not pre-registered)
+
+**The geometry.** With β = 0, SABR's generator is (ν²/2)·Δ_H on the Poincaré half-plane in
+the coordinates (x, y) = ((νF − ρσ)/√(1−ρ²), σ): a shear removes the correlation, and what
+remains is Brownian motion on H² for heat time t = ν²T/2. Prices are then integrals of
+the H² heat kernel (`hyperbolic.py`), in geodesic polar coordinates around the starting point.
+The kernel has two exact forms, both implemented and agreeing to 1e-6: McKean's closed form,
+and the Mehler–Fock spectral integral over conical Legendre functions
+P_{−1/2+iλ}(cosh r) = ₂F₁(½+iλ, ½−iλ; 1; −sinh²(r/2)).
+Hagan's famous formula (`sabr.py`) is the short-time (Varadhan) limit of this kernel, with
+a first-order correction in ν²T.
+
+**Verified (`test_hyperbolic.py`, 8 tests, each against an independent answer):** kernel mass
+= 1; McKean = Mehler–Fock; it solves the radial heat equation on H²; the Varadhan short-time
+limit; the exact moments of F_T (mass 1, E[F_T] = F₀, E[(F_T−F₀)²] = α²(e^{ν²T}−1)/ν²); at
+tiny ν the exact smile matches Hagan's expansion to 5e-6; a Monte Carlo of the SDE agrees
+within 4 s.e.; quadrature error ≈ 2e-6 in normal vol (≈ 4e-5 vol points).
+
+### Step 1: SABR vs SVI on the raw SPX quotes (36 regular days, 1,447 smiles, k from −0.6 to +0.4)
+
+| expiry | smiles | SVI (5 par.) | SABR β=0 (3 par.) | β=½ | β=1 |
+|---|---|---|---|---|---|
+| 7–14 d | 170 | **0.28** | 0.95 | 1.03 | 1.12 |
+| 14–30 d | 403 | **0.18** | 0.54 | 0.63 | 0.75 |
+| 30–60 d | 254 | **0.12** | 0.32 | 0.40 | 0.51 |
+| 60–120 d | 148 | 0.17 | **0.16** | 0.24 | 0.36 |
+| 120–400 d | 472 | 0.15 | 0.17 | **0.15** | 0.25 |
+
+Median RMSE, vol points. SABR has 3 parameters to SVI's 5, so it is expected to lose at
+short expiries, where SPX smiles have more structure; it matches SVI from about 60 days.
+- **β is identified here, contrary to the usual lore.** β = 0 fits better than β = 1 in 82%
+  of 1,277 smiles (median advantage 0.18 vol points). The lore concerns narrow strike
+  windows; this is the full quoted range. ρ and ν still shift with β (ρ −0.60 → −0.67, ν
+  2.19 → 2.46), so parameters are comparable only at fixed β.
+- **Parameters are stable day to day:** for 20–45-day expiries, ρ has a cross-day median
+  −0.60 and IQR 0.12; ν has median 3.1 and IQR 0.2.
+
+### Step 2: Hagan's expansion against the exact kernel (36 smiles, 6 days, ±2.5 σ_ATM√T window)
+
+Hagan-calibrated β = 0 parameters, repriced with the exact kernel (vol points):
+
+| expiry | ν²T | Hagan fit RMSE | gap RMS (Hagan − exact) | gap max | exact model at Hagan's params, RMSE vs market |
+|---|---|---|---|---|---|
+| ~7 d | 0.37 | 0.13 | 0.12 | 0.23 | 0.20 |
+| ~14 d | 0.49 | 0.12 | 0.20 | 0.40 | 0.23 |
+| ~30 d | 0.65 | 0.09 | 0.27 | 0.60 | 0.30 |
+| ~60 d | 0.70 | 0.10 | 0.33 | 0.66 | 0.34 |
+| ~90 d | 0.71 | 0.12 | 0.35 | 0.72 | 0.40 |
+| ~180 d | 0.64 | 0.14 | 0.33 | 0.64 | 0.35 |
+
+- **The expansion error is real and systematic.** The gap grows with ν²T (Spearman 0.82),
+  as an expansion in ν²T should. SPX's vol-of-vol is large (ν²T of 0.4 to 0.7), so Hagan's
+  O((ν²T)²) remainder is 0.1 to 0.7 vol points, comparable to or bigger than SPX bid/ask.
+  The same gap in normal-vol terms is 1 to 2% (so it is the expansion, not the Black conversion).
+- **Calibrating with the exact kernel moves the parameters by a stable amount:** Δρ = −0.035
+  (IQR −0.038 to −0.028), Δν/ν = +4.1% (IQR +3.4% to +4.9%), Δα ≈ 0.
+- **The market cannot tell the two calibrations apart:** the exact-calibrated fit has RMSE
+  0.119 vs 0.121 for Hagan in Hagan. But they are different models: Hagan's parameters
+  priced exactly give 0.33. Greeks and hedges from Hagan-calibrated parameters belong
+  to dynamics other than the ones the parameters name.
+- **No butterfly arbitrage in either** (Breeden–Litzenberger density positive everywhere in
+  the window, and for Hagan out to −4σ on the low-strike side).
+
+**A correction, kept visible.** A first pass reported "Hagan's density goes negative in 26 of 36
+smiles". That was a bug of mine: the second difference assumed a uniform strike grid but the
+strikes were log-spaced, which adds an error of about C′·Δk/h (largest in the low-strike
+wing, where C′ ≈ −1). The tell was that the *exact* density, positive by construction, showed
+the same negatives. Fixed with a uniform grid and a regression test
+(`test_density_check_on_uniform_strikes_recovers_lognormal_density`).
+
+**Limits.** β = 0 only (the best-fitting β in step 1, and the only one with this exact
+kernel); 36 smiles from every sixth regular day; ±2.5σ window (deeper wings need more
+quadrature accuracy than the grid gives); implied vols from 15-minute-delayed Yahoo mids.
+Exploratory.
+
+`python sabr_study.py` (step 1), `python sabr_exact_study.py` (step 2), `python sabr_report.py`
+(summaries). Natural next steps: the exact kernel for ρ-sheared β = 1 (no closed form known to
+me), Heston and its Mellin/Fourier structure against SVI, and a forward test of whether the
+exact-vs-Hagan parameter shift predicts anything.
+

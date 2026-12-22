@@ -257,7 +257,10 @@ class Surface:
         return int((np.diff(W, axis=0) < -1e-6).sum()) if len(W) > 1 else 0
 
 
-def build_surface(path: Path, underlying: str, date: str, rate: float, max_days: int = 400) -> Surface:
+def build_surface(path: Path, underlying: str, date: str, rate: float, max_days: int = 400,
+                  fit: bool = True) -> Surface:
+    """fit=False skips the SVI fits (forwards, own IVs and checks only): ~10x faster, for studies
+    that fit their own model to the raw smile points."""
     raw = pd.read_parquet(path)
     asof = pd.Timestamp(raw.fetched_utc.iloc[0])
     et = asof.tz_convert("America/New_York")
@@ -281,7 +284,7 @@ def build_surface(path: Path, underlying: str, date: str, rate: float, max_days:
                "mono_viol": mono, "convex_viol": conv, "a": np.nan, "b": np.nan, "rho": np.nan, "m": np.nan,
                "s": np.nan, "rmse_vol": np.nan, "svi_ok": True}
         sel = otm[(otm.k > -0.6) & (otm.k < 0.4)]
-        if len(sel) >= 6:
+        if fit and len(sel) >= 6:
             p = fit_svi(sel.k.values, sel.w.values, T, warm)
             if p is not None:
                 warm = p

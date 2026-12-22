@@ -21,7 +21,7 @@ from surface import build_surface, SNAP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "options_data"))
 from collect_extras import CORE  # noqa: E402  (the frozen forward-test 50)
-from safeio import atomic  # noqa: E402
+from safeio import atomic, is_dataless  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
 OUT_P, OUT_S = ROOT / "results" / "params", ROOT / "results" / "svi"
@@ -33,12 +33,23 @@ def days():
     return sorted(p.name for p in SNAP.iterdir() if p.is_dir() and p.name[:2] == "20")
 
 
-def process(day, rebuild=False):
+def process(day, rebuild=False, download=False):
     out = OUT_P / f"{day}.csv"
     if out.exists() and not rebuild:
         return False
     jobs = [(u, SNAP / day / f) for u, f in INDEX.items()]
     jobs += [(p.stem, p) for p in sorted((SNAP / day / "stocks").glob("*.parquet"))] if (SNAP / day / "stocks").exists() else []
+    present = [p for _, p in jobs if p.exists()]
+    offloaded = [p for p in present if is_dataless(p)]
+    if offloaded and download:             # foreground only: opening a placeholder makes macOS download it
+        logger.info(f"{day}: downloading {len(offloaded)} offloaded chain files from iCloud ...")
+        for p in offloaded:
+            with open(p, "rb") as fh:
+                fh.read(1)
+    elif offloaded:                        # background jobs cannot read iCloud placeholders
+        logger.warning(f"{day}: {len(offloaded)}/{len(present)} chain files are offloaded to iCloud; "
+                       f"skipped. Build it from a foreground terminal: python vol_surface/run_daily.py --download")
+        return False
     rows = []
     (OUT_S / day).mkdir(parents=True, exist_ok=True)
     for und, path in jobs:
@@ -87,9 +98,11 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--rebuild", action="store_true")
     ap.add_argument("--resummarize", action="store_true", help="recompute summaries from saved SVI fits")
+    ap.add_argument("--download", action="store_true",
+                    help="foreground only: first download any iCloud-offloaded chain files, then build")
     a = ap.parse_args()
     for d in days():
         if a.resummarize and (OUT_P / f"{d}.csv").exists():
             resummarize(d)
         else:
-            process(d, a.rebuild)
+            process(d, a.rebuild, a.download)

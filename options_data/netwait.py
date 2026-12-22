@@ -34,13 +34,16 @@ def market_day(now=None) -> str:
 
 
 def wait_for_network(host="query1.finance.yahoo.com", timeout=300, step=10):
-    t0 = time.time()
+    """Wait up to `timeout` seconds of AWAKE time. time.monotonic() stops while the Mac sleeps
+    (macOS), unlike time.time(): on 2026-12-17 a 300 s wall-clock wait expired after ~26 minutes
+    of brief dark wakes, i.e. a few seconds actually awake, and the run gave up."""
+    t0 = time.monotonic()
     while True:
         try:
             socket.getaddrinfo(host, 443)
             return True
         except OSError:
-            if time.time() - t0 > timeout:
+            if time.monotonic() - t0 > timeout:
                 logger.error(f"network still down after {timeout}s; giving up this run")
                 return False
             time.sleep(step)
